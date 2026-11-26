@@ -35,6 +35,7 @@ import {
   stepPrimitiveOf,
 } from '../lib/change-scale.js';
 import { judgeChange, loadScaleHistory } from '../lib/replay.js';
+import { DEFAULT_PLANS_PATH } from '../lib/plans-log.js';
 import { OBJECT_KINDS, PRIMITIVES, buildGrid } from '../lib/grid.js';
 
 const NOW = Date.parse('2026-11-25T12:00:00Z');
@@ -42,6 +43,15 @@ const ALL_PRIMITIVES = Object.fromEntries(PRIMITIVES.map((p) => [p.key, true]));
 const ALL_OBJECTS = Object.fromEntries(OBJECT_KINDS.map((o) => [o.key, true]));
 const MATERIALS = [{ text: '翻仓库找跑不过的测试', motivation: 'hygiene' }];
 const tmpFile = (name) => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'scale-')), name);
+
+/**
+ * 真样本账本：优先插件默认位置（~/.dsh-ego/plans.jsonl），旧账删掉后落到工作区同级的
+ * plansPath（跟 test/veto.test.mjs 的 ROOT 同一口径），不再写死某台机器的绝对路径。
+ */
+const REAL_PLANS_FILE = [
+  DEFAULT_PLANS_PATH,
+  path.join(process.env.DSH_EGO_ROOT || path.join(os.homedir(), 'fatfish'), 'dsh-ego.plans.jsonl'),
+].find((file) => fs.existsSync(file));
 
 /** 一份 plan 原文：files 条数、steps、intent 写面都可控 */
 const planOf = ({ files = [], writes = [], steps = [] } = {}) => ({
@@ -233,8 +243,8 @@ test('loadScaleHistory：文件没变就复用整表（mtime+size 缓存）', as
   assert.equal(replays, 1, '第二次不重放');
 });
 
-test('loadScaleHistory：真实 plans.jsonl 与 combo 共用一次读盘', { skip: !fs.existsSync('~/.dsh-ego/plans.jsonl') }, async () => {
-  const out = await loadScaleHistory({ file: '~/.dsh-ego/plans.jsonl' });
+test('loadScaleHistory：真实 plans.jsonl 与 combo 共用一次读盘', { skip: !REAL_PLANS_FILE }, async () => {
+  const out = await loadScaleHistory({ file: REAL_PLANS_FILE });
   // 文件每拍都在长，别把行数写死（写死 283 会在下一拍变红）；只核「读得动、有条目」
   assert.ok(out.rows >= 283, `rows=${out.rows}`);
   assert.ok(out.table.size > 0);
