@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [1.1.0] - 2026-11-24
+
 ### Added
 
 - **Scale-aware replay weights.** `lib/change-scale.js` buckets each pair's replayed plans
@@ -33,6 +35,13 @@
   并进汇总。
 - `lib/night.js` 导出 `findNightTicketByContent` / `trimJournal`：前者按 goal+brief 在
   夜间队列里找同一条活，后者统一「超上限丢最旧并报数」。
+- 第八档动机 `solution`「取已定方案并落地」：每拍只读 `~/.dsh/backlog/backlog.db` 取
+  `status=已定方案` 的条目，stage2 只挑其中一条、只做方案的第一步（改文件 / 改配置），
+  开票 goal 按「执行已定方案 <bl-id>：…；只做第一步：…；完成后把该条目改已完成」拼。
+  池空时这条素材整条不进候选，不会拿空池硬出方案。
+- gate 新增 GA18（来源可核）/ GA19（执行面收敛）/ GA20（单步），只对 solution 动机生效；
+  三道都进 `REWRITE_GATE_ACTIONS` 落 `ask`，命中先打回重写、改不好再问人。
+- 配置项 `backlogPath`（默认 `~/.dsh/backlog/backlog.db`，只读，读不到按空池处理）。
 
 ### Fixed
 
@@ -45,23 +54,16 @@
 
 ### Changed
 
+- **夜间 do 不再限额**：`nightMaxDo` 的插件默认值与现网 profile 一起改成 0 = 不限
+  （11-23 收紧到 2 之后，后半夜的小活成批落 `night_do_skipped`，11-25 夜就丢了 4 张）。
+  `limitReached` 本来就按 `max <= 0` 放行，这次只动默认值、注释和 profile；
+  `nightMaxAsk` 不动（仍是 2，只管夜里 ask 落工单池的条数，与早上推几张无关）。
 - `createRoundEngine` 新增可选依赖 `openNightStore`：夜间 ask 落池用的存储层可注入。
   以前单测不注入，`nightAsk` 走真库 `~/.dsh/backlog/backlog.db`，跑一轮测试就往主人的
   工单池里塞一条假「[夜] 不限的一条」（bl-mwvg2ujd-f42c）。现在 `test/night.test.mjs`
   统一注入内存假存储，线上不传、行为不变。
 - `nightMaxDo` / `nightMaxAsk` 的**插件默认值**从 0 改成 2，与 2026-11-23 起现网 profile
   的口径对齐（之前只有 profile 是 2，插件自带默认与注释放着「0 = 不限」，读代码的人会看错）。
-
-- 第八档动机 `solution`「取已定方案并落地」：每拍只读 `~/.dsh/backlog/backlog.db` 取
-  `status=已定方案` 的条目，stage2 只挑其中一条、只做方案的第一步（改文件 / 改配置），
-  开票 goal 按「执行已定方案 <bl-id>：…；只做第一步：…；完成后把该条目改已完成」拼。
-  池空时这条素材整条不进候选，不会拿空池硬出方案。
-- gate 新增 GA18（来源可核）/ GA19（执行面收敛）/ GA20（单步），只对 solution 动机生效；
-  三道都进 `REWRITE_GATE_ACTIONS` 落 `ask`，命中先打回重写、改不好再问人。
-- 配置项 `backlogPath`（默认 `~/.dsh/backlog/backlog.db`，只读，读不到按空池处理）。
-
-### Changed
-
 - 动机定义收成单一来源 `lib/motivations.js`（id / 权重 / 原语 / 素材关键词 / 是否允许单段读）；
   `proposer.js` 白名单、`grid.js` 的权重与原语表、`grid.js` 与 `gate.js` 两份单段读白名单
   全部从这张表派生，加一档动机不再要改五处。
