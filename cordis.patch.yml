@@ -179,7 +179,7 @@
             # 池里没有「已定方案」时这条素材整条不进候选（不会拿空池硬出方案）。
             - text: 从工单池取一条「已定方案」（backlog_list status=已定方案），读它的方案正文；能小范围、可自动撤回地落地就直接执行；要重启、停服务、删数据、碰外部服务或改不回来的，停下来问主人。一条只做第一步，不整份一次做完。
               motivation: solution
-            - text: 定时任务名单核对：glob /home/julia/.config/systemd/user/*.timer，逐个对 /home/julia/fatfish/timer-aliases.conf 与 /home/julia/fatfish/timer-groups.conf；缺别名的（别名表靠 timer-alias-sync.py 每晚自动补，补不上就手工加）或未归组的（boot-notify.sh 查不到就落「其它」组）每次只补 1 到 2 条，别一次补完；补完 grep 两张表确认键名和 timer 基础名逐字一致
+            - text: 定时任务名单核对：glob ~/.config/systemd/user/*.timer，逐个对 ~/fatfish/timer-aliases.conf 与 ~/fatfish/timer-groups.conf；缺别名的（别名表靠 timer-alias-sync.py 每晚自动补，补不上就手工加）或未归组的（boot-notify.sh 查不到就落「其它」组）每次只补 1 到 2 条，别一次补完；补完 grep 两张表确认键名和 timer 基础名逐字一致
               motivation: hygiene
           # 原语开关：关掉的原语整条不进候选（规则第三节八条 + 后加的 P9 写方案）
           primitives:
