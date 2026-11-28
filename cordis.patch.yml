@@ -44,10 +44,12 @@
         # =false 回到老行为：安静时段一拍不跑、只记一行「跳过」。
         # 改这个值要重启宿主才生效（patch 是 apply 时读的）。
         nightMode: true
-        # 每夜上限：默认 2 条（0 = 不限）。超出上限的 ask / do 不入池、不排队，
-        # 只记一行日志并在当夜账本留一笔，第二天早上那条汇总会带一句「另有 N 条撞到上限」。
-        # 收口理由（2026-11-23）：夜里攒太多，早上会连着推、连着打断人。
-        nightMaxDo: 2
+        # 每夜上限：nightMaxDo 默认 0 = 不限（2026-11-26 起放开；11-23 收紧到 2 后，
+        # 后半夜的小活成批落 night_do_skipped，11-25 夜就丢了 4 张）。要收口写正整数即可。
+        # nightMaxAsk 不动：仍是每夜 2 条，只管夜里 ask 落工单池的条数，不参与早上推送。
+        # 超出上限的 ask / do 不入池、不排队，只记一行日志并在当夜账本留一笔，
+        # 第二天早上那条汇总会带一句「另有 N 条撞到上限」。
+        nightMaxDo: 0
         nightMaxAsk: 2
         # 早上的汇总：窗口恢复后发一条 followup，说清昨夜记了几条、还压着几张申请；
         # =false 就只入池不说话（工单池里自己看）。
@@ -132,15 +134,26 @@
           stage2MaxTokens: 8000
           # 打回重写最多几次（默认 3，允许 1~5；越界夹到边界并 warn，不拒加载）
           maxRewrite: 3
+          # 素材冷却窗口（单位：分钟）。两层各一条，0 = 关掉该层冷却。
+          # 不写吃默认 720（12 小时），跟可配之前逐字一致。
+          #   materialCooldownMinutes 同一条素材（按正文认）窗口内不再进候选；
+          #   selfCooldownMinutes    「优化插件自己」这一档（含正文提到 dsh-ego 的条目）。
+          # 节奏快的时候要往下调：每 15 分钟一拍、命中线 60%、夜里不限条数时，
+          # 11 条素材按 12 小时锁会在后半夜被吃空，stage1 枚举不出候选格（日志只剩 stage1_empty）。
+          # 下面两行是示例（不是生效值，默认 720 在 lib/config.js 的 DEFAULTS 里）：
+          # 60 = 同一条素材锁 1 小时；单位是分钟不是小时。
+          # materialCooldownMinutes: 60
+          # selfCooldownMinutes: 60
           # GA15 读盘证据口径：off / missing（默认）/ strict。
           #   off     老行为：没拿到本拍 readPaths 就不判这一条；
           #   missing 没拿到 readPaths（引擎漏传 / 重放老记录）判「证据不足」，不当合格放行；
           #   strict  连 step1.read 认不出文件路径（只写 memory_recall 那种）也判证据不足。
-          # ⚠ strict 会把全靠记忆的提议全打回（2026-11-22 那 9 条会 0 条过），
-          # 先别开，等子 agent 的 read/glob/grep 工具面真能用再考虑。默认 missing 不影响线上拍。
+          # ⚠ 前提已过时：子 agent 的 read/glob/grep 工具面现在可用。
+          # strict 开不开由主会话拍板，不预设默认；默认仍是 missing，不影响线上拍。
           # readEvidence: missing
           # 素材池：写进提示词的思考方向，开源版默认这 9 条通用方向（最后一条是优化插件自己），
-          # 外加一条「取已定方案并落地」（solution，需要 dsh-backlog 里有「已定方案」条目才会出候选）。
+          # 外加两条：第 10 条「取已定方案并落地」（solution，需要 dsh-backlog 里有「已定方案」条目才会出候选），
+          # 第 11 条「核对定时任务名单」（hygiene，按 timer-aliases.conf / timer-groups.conf 逐个对）。
           # 每条一个对象，motivation 是动机档位（backlog / hygiene / sync / social / memory / status / self / solution）；
           # 档位写错不拒加载，那条会被剔掉并写日志。这里整组可换，写了就以你的为准。
           materials:
@@ -166,6 +179,8 @@
             # 池里没有「已定方案」时这条素材整条不进候选（不会拿空池硬出方案）。
             - text: 从工单池取一条「已定方案」（backlog_list status=已定方案），读它的方案正文；能小范围、可自动撤回地落地就直接执行；要重启、停服务、删数据、碰外部服务或改不回来的，停下来问主人。一条只做第一步，不整份一次做完。
               motivation: solution
+            - text: 定时任务名单核对：glob /home/julia/.config/systemd/user/*.timer，逐个对 /home/julia/fatfish/timer-aliases.conf 与 /home/julia/fatfish/timer-groups.conf；缺别名的（别名表靠 timer-alias-sync.py 每晚自动补，补不上就手工加）或未归组的（boot-notify.sh 查不到就落「其它」组）每次只补 1 到 2 条，别一次补完；补完 grep 两张表确认键名和 timer 基础名逐字一致
+              motivation: hygiene
           # 原语开关：关掉的原语整条不进候选（规则第三节八条 + 后加的 P9 写方案）
           primitives:
             inspect: true
