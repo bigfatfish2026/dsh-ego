@@ -6,15 +6,21 @@
  * 于是出现假锚点把合规方案判降级。现在代码只抽字面路径，判断整条交给 arbiter。
  *
  * 盯四件事：
- *   1. 带扩展名的路径一律按字面抽出来，不猜占位符；
- *   2. 默认 9 条素材都是纯方向描述，抽不出锚点 → 报「没有锚点」；
+ *   1. 带扩展名的路径按字面抽，不猜占位符；无后缀的目录段路径（.git/refs/…）按形状收：
+ *      至少三段、段名全 ASCII、至少一段带字母、不是 URL / ~ 简写；
+ *   2. 默认 11 条素材里 9 条是纯方向描述，抽不出锚点 → 报「没有锚点」；
  *   3. 有锚点时把锚点和第一步落点都写进 subject，不再自己判对不上；
  *   4. 父目录不同 / 绝对相对写法不同这两种历史反例，也都只交事实、不硬判。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { checkStage2Plan, materialFilePaths } from '../lib/gate.js';
+
+/** 插件仓根（测试跑起来时的 cwd 不一定在这儿，无后缀相对路径按它解析）。 */
+const repoRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
 /* ── 夹具 ─────────────────────────────────────────────────────────── */
 
@@ -66,12 +72,24 @@ test('GA17：带扩展名的路径按字面抽，x.js / x.test.mjs 也不替模�
   assert.deepEqual(materialFilePaths('改 lib/gate.js:801'), ['lib/gate.js']);
 });
 
-test('GA17：默认 10 条素材都是方向描述，一条锚点都抽不出来', () => {
+test('GA17：默认 11 条素材里 9 条是方向描述；timer 名单点名两张表，sync 点名两个 ref', () => {
   const patch = fs.readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
   const texts = [...patch.matchAll(/^\s*- text:\s*(.+)$/gm)].map((one) => one[1].trim());
-  // 9 条通用方向 + 1 条 solution（取已定方案并落地）；solution 那条也不许写死文件锚点
-  assert.equal(texts.length, 10, '默认素材池是 10 条');
-  for (const text of texts) {
+  // 9 条通用方向 + 1 条 solution（取已定方案并落地）+ 1 条 timer 名单核对（点名两张表）
+  assert.equal(texts.length, 11, '默认素材池是 11 条');
+  const anchored = texts.filter((text) => materialFilePaths(text).length > 0);
+  assert.equal(anchored.length, 2, `只有 timer 名单和 sync 两条该有锚点，实际：${anchored.length} 条`);
+  assert.ok(anchored.some((text) => /timer-(aliases|groups)\.conf/.test(text)), '一条是 timer 名单那条');
+  const sync = texts.find((text) => text.includes('有没有该推的提交'));
+  assert.ok(sync, '素材池里要有 sync 那条');
+  assert.deepEqual(
+    materialFilePaths(sync).sort(),
+    [path.join(repoRoot, '.git/refs/heads/main'), path.join(repoRoot, '.git/refs/remotes/origin/main')]
+      .map((one) => one.slice(1))
+      .sort(),
+    'sync 那条正好两个 ref 锚点',
+  );
+  for (const text of texts.filter((one) => !anchored.includes(one))) {
     assert.deepEqual(materialFilePaths(text), [], `这条素材不该抓出锚点：${text}`);
   }
 });
@@ -118,4 +136,44 @@ test('GA17：素材绝对、方案相对，原文都写进 subject 让 arbiter �
   assert.match(note.subject, /srv\/app\/plugins\/dsh-ego\/lib\/gate\.js/);
   assert.match(note.subject, /step1\.read=lib\/gate\.js:801/);
   assert.equal(verdict.downgrade.some((one) => one.ga === 'GA17'), false);
+});
+
+/* ── 四、无后缀路径：靠形状收窄，不查盘 ────────────────────────── */
+
+test('GA17：有后缀 / 无后缀 / URL / 纯单词 / 相对路径五类边界', () => {
+  // ① 有后缀：老口径，按字面抽，不查盘
+  assert.deepEqual(materialFilePaths('改 lib/gate.js:801，再跑 test/x.test.mjs'), ['lib/gate.js', 'test/x.test.mjs']);
+  // ② 无后缀：绝对路径，段段像路径就收（.git/refs 下的分支尖端文件）
+  const heads = path.join(repoRoot, '.git/refs/heads/main');
+  assert.deepEqual(materialFilePaths(`读 ${heads} 比 sha`), [heads.slice(1)]);
+  // ③ URL：带 :// 的不算
+  assert.deepEqual(materialFilePaths('见 https://example.com/a/b/c 这份说明'), []);
+  // ④ 纯单词：没有目录分隔不算
+  assert.deepEqual(materialFilePaths('read 和 sync 都只是动作名'), []);
+  // ⑤ 相对路径：目录段够三段就收；两段 / 纯数字 / ~ 简写仍不算
+  assert.deepEqual(
+    materialFilePaths('.git/refs/heads/main 与 refs/remotes/origin/main'),
+    ['.git/refs/heads/main', 'refs/remotes/origin/main'],
+  );
+  assert.deepEqual(materialFilePaths('and/or、9/10、2026/11/28 都不算路径'), []);
+  assert.deepEqual(materialFilePaths('去 glob ~/.dsh/backlog 里翻'), []);
+});
+
+test('GA17：模板占位截出来的残段（plans/backlog-）不算锚点', () => {
+  const text = '写方案文档到 /home/julia/fatfish/plans/backlog-<票号>.md'
+    + '（<票号>换成当前票号，例 /home/julia/fatfish/plans/backlog-t-mwxxxxxx-xxxx.md）；只写文档不动手';
+  assert.deepEqual(materialFilePaths(text), ['home/julia/fatfish/plans/backlog-t-mwxxxxxx-xxxx.md']);
+});
+
+test('GA17：sync 素材的两个 ref 锚点写进 why，不再报「没有可认的文件锚点」', () => {
+  const material = candidate(
+    `本地仓库和远端是不是同步：读 ${path.join(repoRoot, '.git/refs/heads/main')}`
+    + ` 与 ${path.join(repoRoot, '.git/refs/remotes/origin/main')} 比 sha 定方向`,
+  );
+  const verdict = checkStage2Plan(plan(), { candidates: [material] });
+  const note = ga17(verdict);
+  assert.ok(note);
+  assert.match(note.why, /素材里有文件锚点 .*refs\/heads\/main/);
+  assert.match(note.why, /refs\/remotes\/origin\/main/);
+  assert.doesNotMatch(note.why, /没有可认的文件锚点/);
 });
