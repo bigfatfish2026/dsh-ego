@@ -77,7 +77,9 @@ node scripts/replay.js --arbiter      # 连 arbiter 一起重放（会真调模�
 
 绕不开的几项：`enabled` 总开关、`dryRun` 只记日志不发消息、`diceProbability` 命中线、`quietStart` / `quietEnd` 安静时段（小数小时）、`offPeakOnly` + `holidays` 峰价、`tickIntervalMinutes` 判的间隔（1–60 且整除 60）、`skipWhenTicketsBusy` 票台有活票就轮空、`privateOnly` 只走私聊、`targetSession`。
 
-夜间（`quietStart`~`quietEnd`，默认 23:40~08:00）由 `nightMode` 控制（默认开）：安静时段照常提议 + 裁决，但 `ask` 写进 dsh-backlog 的工单池一条「待办」（note 带 `来源=ego夜间`、裁决理由、提议原文和 `night:<hash>` 去重标记），`do` 进不过期的 `nightTicket` 队列，早上窗口恢复且主会话空闲时才逐条向主会话提开票申请；早上只发一条汇总。`nightMaxDo` / `nightMaxAsk` 是每夜上限（默认 2，0 = 不限；超出的不入池、不排队，只记日志且早上的汇总会带一句），`nightDigest=false` 只入池不说话，`nightMode=false` 一键回到「安静时段一拍不跑」。工单池存储层复用 dsh-backlog 的 `BacklogStore`，路径可用 `DSH_EGO_BACKLOG_STORE` 覆盖。
+夜间（`quietStart`~`quietEnd`，默认 23:40~08:00）由 `nightMode` 控制（默认开）：安静时段照常提议 + 裁决，但 `ask` 写进 dsh-backlog 的工单池一条「待办」（note 带 `来源=ego夜间`、裁决理由、提议原文和 `night:<hash>` 去重标记），`do` 进不过期的 `nightTicket` 队列，早上窗口恢复且主会话空闲时才逐条向主会话提开票申请；早上只发一条汇总。`nightMaxDo` 默认 0 = 不限（后半夜的小活不再成批落 `night_do_skipped`），`nightMaxAsk` 是夜里 ask 落池的每夜上限（默认 2，0 = 不限；超出的不入池、不排队，只记日志且早上的汇总会带一句），`nightDigest=false` 只入池不说话，`nightMode=false` 一键回到「安静时段一拍不跑」。工单池存储层复用 dsh-backlog 的 `BacklogStore`，路径可用 `DSH_EGO_BACKLOG_STORE` 覆盖。
+
+素材冷却窗口是 `proposer` 段的两条（单位分钟，默认 720 = 12 小时，0 = 关掉该层）：`materialCooldownMinutes` 管「同一条素材按正文认，窗口内不再进候选」，`selfCooldownMinutes` 管「优化插件自己」这一档。判的间隔调小、或夜里不限条数（`nightMaxDo: 0`）时素材消耗快，11 条素材按 12 小时锁会在后半夜被吃空，`stage1` 枚举不出候选格（日志只剩 `stage1_empty`）——那种节奏下把两条都调成 60（锁 1 小时）即可，`cordis.patch.yml` 里写了示例。
 
 其余全部字段、区间、越界行为，以及 `proposer` / `judge` / `arbiter` 三段的模型配置，都写在 `cordis.patch.yml` 的注释里，默认值只在那里维护一份。gate 的各条规则、veto 判据、ask 文案的硬性规矩见 `docs/gate-rules.md`；候选行「读建议」的枚举口径见 `docs/read-hints.md`。
 
