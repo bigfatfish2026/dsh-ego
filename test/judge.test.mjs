@@ -75,6 +75,19 @@ test('brief 按列宽截断：汉字算 2 列，空 brief 用 goal 兜底', () =
   assert.equal(columns('鲸鱼娘'), 6);
   assert.equal(columns('abc'), 3);
   assert.equal(truncateColumns('鲸鱼娘鲸鱼娘', 10).length, 5);
+
+  // 宽字符口径补到 U+1FA70 起的 emoji；零宽字符（格式符、变体选择符、组合标记）不占列
+  assert.equal(columns('\u{1FA70}'), 2, '🩰 U+1FA70 起算 2 列');
+  assert.equal(columns('\u{1FAB7}'), 2, '🪷 U+1FAB7 算 2 列');
+  assert.equal(columns('\u{1F1E8}\u{1F1F3}'), 4, '区域指示符（国旗）每个算 2 列');
+  assert.equal(columns('a\u200Bb'), 2, '零宽空格 0 列');
+  assert.equal(columns('\uFEFF'), 0, 'BOM 0 列');
+  assert.equal(columns('e\u0301'), 1, '组合重音 0 列');
+  assert.equal(columns('鲸\uFE0F鱼'), 4, '变体选择符 0 列');
+
+  const zeroKept = truncateColumns('\u200B鲸鱼娘', 4);
+  assert.equal(columns(zeroKept), 4, '零宽不占名额，截断只按 4 列算');
+  assert.equal(zeroKept, '\u200B鲸鱼');
 });
 
 test('时间给人话：formatTime / formatGap 喂给模型', () => {
