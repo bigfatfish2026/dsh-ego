@@ -161,7 +161,7 @@
               motivation: backlog
             - text: 挑一个本地仓库翻翻，看有没有明显的 bug、跑不过的测试、过期的 TODO
               motivation: hygiene
-            - text: 本地仓库和远端是不是同步（有没有该推的提交、该拉的提交）：直接读本仓 .git 下两个 ref 文件比 sha 定方向，别扫目录猜——~/fatfish/plugins/dsh-ego/.git/refs/heads/main 是本地分支尖端，~/fatfish/plugins/dsh-ego/.git/refs/remotes/origin/main 是上次拉到的远端尖端，两串不同就再读 ~/fatfish/plugins/dsh-ego/.git/logs/HEAD 数条数定方向——它按时间记着本地分支尖端每次被更新的前后两个 sha，拿远端那串在里头找位置，就能数出本地领先（该推）还是落后（该拉）几条提交
+            - text: 本地仓库和远端是不是同步（有没有该推的提交、该拉的提交）：直接读本仓 .git 下两个 ref 文件比 sha 定方向，别扫目录猜——~/fatfish/plugins/dsh-ego/.git/refs/heads/main 是本地分支尖端，~/fatfish/plugins/dsh-ego/.git/refs/remotes/origin/main 是上次拉到的远端尖端，两串不同就再读 ~/fatfish/plugins/dsh-ego/.git/logs/refs/heads/main 数条数定方向——它只记 main 尖端每次被更新的前后两个 sha，不受 checkout 和别的分支干扰，拿远端那串在里头找位置，就能数出本地领先（该推）还是落后（该拉）几条提交
               motivation: sync
             - text: yaml / 配置里有没有已经没人用的项、重复的段、注释掉的死配置
               motivation: hygiene

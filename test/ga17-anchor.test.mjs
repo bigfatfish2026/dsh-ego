@@ -87,7 +87,7 @@ test('GA17：默认 11 条素材里 9 条是方向描述；timer 名单点名两
     [
       path.join(repoRoot, '.git/refs/heads/main'),
       path.join(repoRoot, '.git/refs/remotes/origin/main'),
-      path.join(repoRoot, '.git/logs/HEAD'),
+      path.join(repoRoot, '.git/logs/refs/heads/main'),
     ]
       .map((one) => one.slice(1))
       .sort(),
