@@ -72,7 +72,7 @@ test('GA17：带扩展名的路径按字面抽，x.js / x.test.mjs 也不替模�
   assert.deepEqual(materialFilePaths('改 lib/gate.js:801'), ['lib/gate.js']);
 });
 
-test('GA17：默认 11 条素材里 9 条是方向描述；timer 名单点名两张表，sync 点名两个 ref', () => {
+test('GA17：默认 11 条素材里 9 条是方向描述；timer 名单点名两张表，sync 点名两个 ref 加 reflog', () => {
   const patch = fs.readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
   const texts = [...patch.matchAll(/^\s*- text:\s*(.+)$/gm)].map((one) => one[1].trim());
   // 9 条通用方向 + 1 条 solution（取已定方案并落地）+ 1 条 timer 名单核对（点名两张表）
@@ -84,10 +84,14 @@ test('GA17：默认 11 条素材里 9 条是方向描述；timer 名单点名两
   assert.ok(sync, '素材池里要有 sync 那条');
   assert.deepEqual(
     materialFilePaths(sync).sort(),
-    [path.join(repoRoot, '.git/refs/heads/main'), path.join(repoRoot, '.git/refs/remotes/origin/main')]
+    [
+      path.join(repoRoot, '.git/refs/heads/main'),
+      path.join(repoRoot, '.git/refs/remotes/origin/main'),
+      path.join(repoRoot, '.git/logs/HEAD'),
+    ]
       .map((one) => one.slice(1))
       .sort(),
-    'sync 那条正好两个 ref 锚点',
+    'sync 那条正好三个锚点：两个 ref 加 reflog（数领先/落后几条提交靠它）',
   );
   for (const text of texts.filter((one) => !anchored.includes(one))) {
     assert.deepEqual(materialFilePaths(text), [], `这条素材不该抓出锚点：${text}`);
