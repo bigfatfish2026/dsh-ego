@@ -86,14 +86,16 @@ test('删不掉文件时这轮不催（免得每 15 秒重跑同一拍）', () =
   assert.equal(fired, 0);
 });
 
-test('privateOnly 保留：群聊拒、私聊放、配置写死的 targetSession 放', () => {
-  const base = { enabled: true, busy: false, privateOnly: true, pinned: '', targetId: 'abc' };
+test('privateOnly 保留：群聊拒、私聊放、配置写死/学到的 targetSession 放', () => {
+  const base = { enabled: true, busy: false, privateOnly: true, pinned: '', learned: '', targetId: 'abc' };
   const group = checkForceGate({ ...base, scope: 'group' });
   assert.equal(group.ok, false, '私聊限制照样管着 debug 拍');
   assert.match(group.reason, /不是私聊/);
   assert.equal(checkForceGate({ ...base, scope: 'c2c' }).ok, true);
   assert.equal(checkForceGate({ ...base, scope: undefined }).ok, false, '认不出就不放');
   assert.equal(checkForceGate({ ...base, pinned: 'abc', scope: undefined }).ok, true, '配置写死的是用户显式指定');
+  assert.equal(checkForceGate({ ...base, learned: 'abc', scope: undefined }).ok, true, '学到的目标会话也是用户显式选定');
+  assert.equal(checkForceGate({ ...base, learned: 'abc', scope: 'group' }).ok, true, '目标会话是学来的就不再看 scope');
   // privateOnly 关掉就不管目标是什么
   assert.equal(checkForceGate({ ...base, privateOnly: false, scope: 'group' }).ok, true);
 });

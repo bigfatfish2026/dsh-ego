@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { delayMs, hit, inQuiet, isPeak, nextHourTick, nextWindow, rollDice, speakingWindow } from '../lib/window.js';
+import { delayMs, hit, inQuiet, isPeak, nextHourTick, nextWindow, quietWindow, rollDice, speakingWindow } from '../lib/window.js';
 
 const at = (y, m, d, h, min = 0, s = 0) => new Date(y, m - 1, d, h, min, s, 0);
 const cfg = { quietStart: 23.66, quietEnd: 8, offPeakOnly: true, holidays: [] };
@@ -66,6 +66,16 @@ test('能不能跑：峰价不跑，安静时段不跑', () => {
   assert.equal(speakingWindow(at(2026, 11, 8, 23, 45), cfg).ok, false, '23:45 安静');
   assert.equal(speakingWindow(at(2026, 11, 8, 23, 10), cfg).ok, true, '23:10 还没到安静');
   assert.equal(speakingWindow(at(2026, 11, 8, 13), cfg).ok, true, '周日午间');
+});
+
+test('投递窗口只看作息：峰价不挡已批的投递，安静时段照拦', () => {
+  assert.equal(quietWindow(at(2026, 11, 9, 10), cfg).ok, true, '周一 10 点峰价，投递照走');
+  assert.equal(quietWindow(at(2026, 11, 9, 15), cfg).ok, true, '周一 15 点峰价，投递照走');
+  assert.equal(quietWindow(at(2026, 11, 8, 23, 45), cfg).ok, false, '安静时段照拦');
+  assert.match(quietWindow(at(2026, 11, 8, 23, 45), cfg).reason, /安静时段/);
+  assert.equal(quietWindow(at(2026, 11, 8, 3), cfg).ok, false, '半夜也拦');
+  assert.equal(quietWindow(at(2026, 11, 9, 8), cfg).ok, true, '8 点整解除');
+  assert.equal(quietWindow(at(2026, 11, 9, 8), { ...cfg, offPeakOnly: false }).ok, true, '不看峰价开关');
 });
 
 test('下一个能跑的窗口', () => {

@@ -297,16 +297,29 @@ test('主会话不在活表：存 pendingTicket，不发 followup，不自建假
   assert.ok(logs.some((one) => one.startsWith('ticket_request:pending') && one.includes('主会话不在活表')));
 });
 
-test('主会话正忙：存 pending，下一拍再提', async () => {
+test('主会话在跑（running）：照样提，followup 排到下一轮', async () => {
   const agent = fakeAgent({ status: 'running' });
   const { open, state, logs } = opener({ agent });
   const result = await open({ goal: '补 TODO', brief: '补 TODO' }, T0);
-  assert.equal(result.ok, false);
-  assert.equal(result.pending, true);
-  assert.ok(result.detail.includes('正忙'));
-  assert.equal(agent.sent.length, 0, '忙的时候不硬塞');
-  assert.equal(state.pendingTicketQueue.length, 1);
-  assert.ok(logs.some((one) => one.startsWith('ticket_request:pending') && one.includes('正忙')));
+  assert.equal(result.ok, true);
+  assert.equal(result.requested, true);
+  assert.equal(agent.sent.length, 1, 'running 不硬等：宿主会在它下一轮取这条消息');
+  assert.equal(state.pendingTicketQueue.length, 0, '发出去了就销账，不留在 pending');
+  assert.ok(logs.some((one) => one.startsWith('ticket_request:sent')));
+});
+
+test('真正的阻塞态（waiting/blocked）：存 pending，下一拍再提', async () => {
+  for (const status of ['waiting', 'blocked']) {
+    const agent = fakeAgent({ status });
+    const { open, state, logs } = opener({ agent });
+    const result = await open({ goal: '补 TODO', brief: '补 TODO' }, T0);
+    assert.equal(result.ok, false, `${status} 时这一拍不算提上去`);
+    assert.equal(result.pending, true);
+    assert.ok(result.detail.includes('正忙'), `detail 要带状态：${result.detail}`);
+    assert.equal(agent.sent.length, 0, '阻塞态不硬塞');
+    assert.equal(state.pendingTicketQueue.length, 1);
+    assert.ok(logs.some((one) => one.startsWith('ticket_request:pending') && one.includes(status)));
+  }
 });
 
 test('followup 抛错：当失败，pending 留着下一拍重试', async () => {
