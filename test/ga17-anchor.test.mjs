@@ -84,14 +84,8 @@ test('GA17：默认 11 条素材里 9 条是方向描述；timer 名单点名两
   assert.ok(sync, '素材池里要有 sync 那条');
   assert.deepEqual(
     materialFilePaths(sync).sort(),
-    [
-      path.join(repoRoot, '.git/refs/heads/main'),
-      path.join(repoRoot, '.git/refs/remotes/origin/main'),
-      path.join(repoRoot, '.git/logs/refs/heads/main'),
-    ]
-      .map((one) => one.slice(1))
-      .sort(),
-    'sync 那条正好三个锚点：两个 ref 加 reflog（数领先/落后几条提交靠它）',
+    ['.git/refs/heads/main', '.git/refs/remotes/origin/main', '.git/logs/refs/heads/main'].sort(),
+    'sync 那条正好三个锚点：两个 ref 加 reflog（数领先/落后几条提交靠它），相对本仓根写',
   );
   for (const text of texts.filter((one) => !anchored.includes(one))) {
     assert.deepEqual(materialFilePaths(text), [], `这条素材不该抓出锚点：${text}`);
@@ -164,9 +158,9 @@ test('GA17：有后缀 / 无后缀 / URL / 纯单词 / 相对路径五类边界'
 });
 
 test('GA17：模板占位截出来的残段（plans/backlog-）不算锚点', () => {
-  const text = '写方案文档到 ~/fatfish/plans/backlog-<票号>.md'
-    + '（<票号>换成当前票号，例 ~/fatfish/plans/backlog-t-mwxxxxxx-xxxx.md）；只写文档不动手';
-  assert.deepEqual(materialFilePaths(text), ['home/julia/fatfish/plans/backlog-t-mwxxxxxx-xxxx.md']);
+  const text = '写方案文档到 /work/alice/fatfish/plans/backlog-<票号>.md'
+    + '（<票号>换成当前票号，例 /work/alice/fatfish/plans/backlog-t-mwxxxxxx-xxxx.md）；只写文档不动手';
+  assert.deepEqual(materialFilePaths(text), ['work/alice/fatfish/plans/backlog-t-mwxxxxxx-xxxx.md']);
 });
 
 test('GA17：sync 素材的两个 ref 锚点写进 why，不再报「没有可认的文件锚点」', () => {

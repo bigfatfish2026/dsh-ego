@@ -172,7 +172,7 @@ test('合并系数：相乘后整体 clamp(0.3, 2.0)', () => {
  *   改后（large 档）：11/13 ≈ 84.6% ≥ 50% → 1-0.846 ≈ 0.154 → 夹到 large 下限 0.8。
  */
 test('真样本：大改被判变差时，改前 0.4、改后不低于 0.8', () => {
-  const largePlan = { plan: { steps: ['P1×files', 'P6×files'], files: ['~/.dsh-ego/plans/a.md', '~/.dsh-ego/plans/b.md'] }, step2: { files: ['/a', '/b'] } };
+  const largePlan = { plan: { steps: ['P1×files', 'P6×files'], files: ['/work/alice/.dsh-ego/plans/a.md', '/work/alice/.dsh-ego/plans/b.md'] }, step2: { files: ['/a', '/b'] } };
   const smallPlan = { plan: { steps: ['P1×files', 'P2×files'], files: ['/a'] }, step2: { files: ['/a'] } };
   const key = 'inspect|files→delete|files';
   const table = new Map();

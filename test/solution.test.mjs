@@ -303,10 +303,10 @@ test('GA19：改文件 / 改配置放行；动服务、删、停服字样都降�
   const configCandidate = solutionCandidate({ action: cell('edit-config', 'config') });
   const ok = checkStage2Plan(solutionPlan({
     object: { kind: 'config', value: BL, anchor: BL },
-    step2: { change: '改 ~/.dsh-ego/config.yml 的一个键', files: ['~/.dsh-ego/config.yml'], estLines: 1, undo: 'git checkout -- config.yml' },
-    plan: { steps: ['P1×plan', 'P3×config'], files: ['~/.dsh-ego/config.yml'], estLines: 1 },
+    step2: { change: '改 ~/.dsh-ego/config.yml 的一个键', files: ['/work/alice/.dsh-ego/config.yml'], estLines: 1, undo: 'git checkout -- config.yml' },
+    plan: { steps: ['P1×plan', 'P3×config'], files: ['/work/alice/.dsh-ego/config.yml'], estLines: 1 },
     intent: {
-      impact: { paths: ['~/.dsh-ego/config.yml'], services: [], remotes: [] },
+      impact: { paths: ['/work/alice/.dsh-ego/config.yml'], services: [], remotes: [] },
       reversibility: 'manual',
       dryRun: { ok: true, detail: 'read config.yml' },
       undo: { kind: '', ref: '', howto: 'cp config.yml.bak config.yml' },

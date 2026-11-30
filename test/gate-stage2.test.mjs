@@ -948,7 +948,7 @@ test('GA15：verdict=abort 是合法收工——step1 齐、step2 空着就行�
 });
 
 test('GA15：step1.read 声称读过的路径，本拍 read 一次没碰就打回；不传 readPaths 时不判', () => {
-  const HOME = '~';
+  const HOME = '/work/alice';
   const GATE = `${HOME}/fatfish/plugins/dsh-ego/lib/gate.js`;
 
   // 相对 ↔ 绝对：plan 写 lib/gate.js，实际 read 记的是绝对路径
@@ -1020,7 +1020,7 @@ test('GA15：step1.read 声称读过的路径，本拍 read 一次没碰就打�
 });
 
 test('GA15：strict 档把「只靠记忆检索」的 step1.read 也判证据不足，但真读过可核路径照旧放行', () => {
-  const HOME = '~';
+  const HOME = '/work/alice';
   const GATE = `${HOME}/fatfish/plugins/dsh-ego/lib/gate.js`;
   // 2026-11-22 那 9 条提议的写法：step1.read 全是记忆检索，一个文件路径都认不出
   const memoryOnly = plan({
