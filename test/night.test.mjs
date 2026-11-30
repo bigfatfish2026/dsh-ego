@@ -6,7 +6,7 @@
  *   · 白天/安静时段的既有判定一字不变；
  *   · 夜间 ask 落池的行长什么样、同一条重复出现只入池一次；
  *   · nightTicket 不被 pendingTtlMinutes 的 TTL 清掉（say/ticket 照旧被清）；
- *   · 早上的 drain 三条闸（窗口 / 主会话在不在 / 闲不闲）；
+ *   · 早上的 drain 两道闸（安静时段 / 主会话在不在活表；running 放行）；
  *   · 汇总只拼一条、空账不发。
  *
  * 落库那一段用假 store：真的 BacklogStore 由 dsh-backlog 提供，测试环境不该依赖
@@ -194,15 +194,16 @@ test('nightTicket 队列字段独立：不影响白天两类队列的内容', ()
   assert.equal(pendingCount(state, 'ticket'), 0, '白天的票队列没被碰到');
 });
 
-test('drain 闸：窗口没恢复 / 主会话不在 / 主会话在忙，都不许提', () => {
+test('drain 闸：安静时段 / 主会话不在活表才拦；running 放行', () => {
   assert.equal(canDrainNight({ windowOk: false, agent: { status: 'idle' } }), false, '夜间不提');
   assert.equal(canDrainNight({ windowOk: true, agent: undefined }), false, '主会话不在活表');
   assert.equal(canDrainNight({ windowOk: true, agent: null }), false, '同上');
-  assert.equal(canDrainNight({ windowOk: true, agent: { status: 'running' } }), false, '主会话正忙');
-  assert.equal(canDrainNight({ windowOk: true, agent: { status: 'waiting' } }), false, '别的非 idle 状态也不行');
+  assert.equal(canDrainNight({ windowOk: true, agent: { status: 'running' } }), true, 'running 也提：followup 排到下一轮');
+  assert.equal(canDrainNight({ windowOk: true, agent: { status: 'waiting' } }), false, '真阻塞态仍拦');
+  assert.equal(canDrainNight({ windowOk: true, agent: { status: 'blocked' } }), false, '同上');
 });
 
-test('drain 闸：窗口恢复且主会话 idle（或没有 status 字段）才放行', () => {
+test('drain 闸：窗口恢复且主会话 idle（或没有 status 字段）放行', () => {
   assert.equal(canDrainNight({ windowOk: true, agent: { status: 'idle' } }), true);
   assert.equal(canDrainNight({ windowOk: true, agent: {} }), true, 'status 未定义按空闲处理（跟 findAgent 的语义一致）');
 });
@@ -395,6 +396,22 @@ test('夜间 do：到上限的条目不进队列，但账本留一笔 do-skipped
   const line = logs.find((one) => one.startsWith('night_do_skipped:limit'));
   assert.ok(line, '日志要留');
   assert.match(line, /第二件/, '日志里要能看出被丢的是哪一条');
+});
+
+test('夜间 do：nightMaxDo 0 = 不限，连续入队不再落 do-skipped', async () => {
+  const { round, state, logs } = makeNightRig({ cfg: { nightMaxDo: 0 } });
+  for (let index = 0; index < 5; index += 1) {
+    const queued = await round.queueNightTicket({ goal: `不限的第 ${index} 件 /tmp/u${index}`, brief: `第 ${index} 件` }, 1000 + index);
+    assert.equal(queued.ok, true);
+    assert.equal(queued.skipped, undefined, '0 = 不限，不该被拦');
+  }
+  assert.equal(state.pendingNightTicketQueue.length, 5, '5 张全进队列');
+  assert.equal(state.nightJournal.filter((one) => one.kind === 'do').length, 5, '账本记 5 笔真 do');
+  assert.equal(logs.some((line) => line.startsWith('night_do_skipped:limit')), false, '不限时不该有 skipped 日志');
+  // 判断处的语义：0 与负数都放行，正整数才拦（负数是脏配置的兜底口径）
+  assert.equal(limitReached(5, 0), false, '0 = 不限');
+  assert.equal(limitReached(5, -1), false, '负数同样不限');
+  assert.equal(limitReached(5, 2), true, '正整数照旧拦');
 });
 
 test('夜间 ask：到上限的条目不写池，但账本留一笔 ask-skipped', async () => {

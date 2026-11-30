@@ -8,10 +8,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRoundEngine } from '../lib/engines/round.js';
+import { enqueuePending } from '../lib/pending-queue.js';
 
 const NOW = Date.parse('2026-11-14T20:00:00+08:00'); // 周六 20:00，谷价时段
 
-function makeRig({ cfg: cfgOverrides = {}, probe = { busy: false, count: 0, source: 'service' }, noProbe = false, ctx = {} } = {}) {
+function makeRig({
+  cfg: cfgOverrides = {},
+  probe = { busy: false, count: 0, source: 'service' },
+  noProbe = false,
+  ctx = {},
+  scopeOf = () => 'c2c',
+} = {}) {
   const logs = [];
   const saves = [];
   const calls = { propose: 0, probe: 0 };
@@ -72,7 +79,7 @@ function makeRig({ cfg: cfgOverrides = {}, probe = { busy: false, count: 0, sour
       },
     },
     adjudicator: { getVetoLedger() {} },
-    scopeOf: () => 'c2c',
+    scopeOf,
     fmt: (t) => String(t),
     ...(noProbe ? {} : { ticketProbe }),
   });
@@ -224,4 +231,90 @@ test('票台忙时补发照发（补发=执行已批准的事，不过闸），�
     rig.logs.some((line) => line === '[ego] 轮空：票台有 3 张未终态票（open/running/waiting/blocked）'),
     '闸的日志照旧',
   );
+});
+
+/*
+ * 三处闸统一后的口径：
+ *   · 主会话 running 不算「忙到不能投」——followup 会在它下一轮取；
+ *   · 峰价只挡 propose，不挡已批的投递和夜间队列 drain；
+ *   · 学到的目标会话免 privateOnly（学的时候已经按私聊筛过）。
+ */
+function liveAgent(sent, status = 'idle') {
+  return {
+    status,
+    session: 's1',
+    async followup(message) {
+      sent.push(message.content[0].text);
+    },
+  };
+}
+
+test('补发：主会话 running 也照发（followup 排下一轮），已批的话不许压回队列', async () => {
+  const sent = [];
+  const rig = makeRig({
+    cfg: { dryRun: false },
+    noProbe: true,
+    ctx: { agents: { get: () => liveAgent(sent, 'running') } },
+  });
+  rig.state.targetSession = 'c2c:test';
+  rig.state.pendingSayQueue.push({ id: 'p1', at: NOW - 60_000, text: '上一拍已经批过的那句' });
+
+  await rig.round.retryPending(NOW);
+
+  assert.equal(sent.length, 1, 'running 不挡投递');
+  assert.equal(rig.state.pendingSayQueue.length, 0, '发出去了就销账');
+});
+
+test('夜间 drain：峰价不挡，安静时段照拦', async () => {
+  const PEAK = Date.parse('2026-11-16T10:00:00+08:00'); // 周一 10 点峰价
+  const sent = [];
+  const rig = makeRig({
+    cfg: { dryRun: false },
+    noProbe: true,
+    ctx: { agents: { get: () => liveAgent(sent) } },
+  });
+  rig.state.targetSession = 'c2c:test';
+  enqueuePending(rig.state, 'nightTicket', {
+    goal: '把夜里的活提上去', brief: '夜里攒的活', callId: 'c-night-1', at: PEAK - 60_000,
+  });
+
+  await rig.round.retryPending(PEAK);
+
+  assert.equal(sent.length, 1, '峰价只挡 propose，不挡 drain');
+  assert.equal(rig.state.pendingNightTicketQueue.length, 0, '提上去就出队');
+  assert.ok(rig.logs.some((line) => line.startsWith('night_do_sent:c-night-1')), '要有 night_do_sent 日志');
+
+  const QUIET = Date.parse('2026-11-16T23:50:00+08:00'); // 安静时段
+  const quietSent = [];
+  const quietRig = makeRig({
+    cfg: { dryRun: false },
+    noProbe: true,
+    ctx: { agents: { get: () => liveAgent(quietSent) } },
+  });
+  quietRig.state.targetSession = 'c2c:test';
+  enqueuePending(quietRig.state, 'nightTicket', {
+    goal: '安静时段别提', brief: '安静时段', callId: 'c-night-2', at: QUIET - 60_000,
+  });
+
+  await quietRig.round.retryPending(QUIET);
+
+  assert.equal(quietSent.length, 0, '安静时段还是不提');
+  assert.equal(quietRig.state.pendingNightTicketQueue.length, 1, '留在队列里等天亮');
+});
+
+test('ask：学到的目标会话 scope 认不出也照发，私聊限制不挡已批的投递', async () => {
+  const sent = [];
+  const rig = makeRig({
+    cfg: { dryRun: false, privateOnly: true, targetSession: '' },
+    noProbe: true,
+    ctx: { agents: { get: () => liveAgent(sent, 'running') } },
+    scopeOf: () => undefined,
+  });
+  rig.state.targetSession = 'session-learned';
+
+  const result = await rig.round.ask('这句话已经批过', NOW);
+
+  assert.equal(result.ok, true, `学到的目标会话应该放行：${JSON.stringify(result)}`);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /这句话已经批过/);
 });

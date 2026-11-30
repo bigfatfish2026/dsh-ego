@@ -317,6 +317,35 @@ test('落点归类与摘要：veto / rewrite→do / 失败原因', async () => {
   assert.match(failText, /失败原因：模型超时/);
 });
 
+test('落点归类：pending 报「排队待发」，不报失败', async () => {
+  // 已批的话/票没投出去、收在队列里，下一拍补发——语义不是失败
+  const pending = { ok: false, pending: true, detail: '会话投递被阻塞（waiting）', verdict: 'ask' };
+  assert.equal(classifyTickOutcome(pending), '排队待发');
+  const text = formatTickSummary({
+    outcome: classifyTickOutcome(pending),
+    verdict: pending.verdict,
+    ms: 1200,
+    error: pending.detail,
+    pending: true,
+  });
+  assert.match(text, /落点 排队待发/);
+  assert.match(text, /待发原因：会话投递被阻塞/);
+  assert.doesNotMatch(text, /失败/);
+
+  const fx = fixture({
+    runRound: async () => pending,
+  });
+  const tool = createEgoTickTool({
+    manualTick: fx.manualTick,
+    log: () => {},
+    now: () => T0,
+    isBusy: fx.isBusy,
+  });
+  const summary = await tool({ reason: '验排队' });
+  assert.match(summary, /落点 排队待发/);
+  assert.match(summary, /待发原因：会话投递被阻塞/);
+});
+
 test('工具遇到 runRound 抛错：摘要写失败原因，不把异常漏给主会话', async () => {
   const fx = fixture({
     runRound: async () => {
