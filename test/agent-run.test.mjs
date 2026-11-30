@@ -491,7 +491,7 @@ test('helper 的 setup 挂了 read 守卫：凭据类路径被拒，普通文件
     /凭据类路径/,
     '读 .env 必须被拦',
   );
-  assert.equal(guard({ name: 'read', arguments: { file_path: '/home/julia/fatfish/plugins/dsh-ego/lib/gate.js' } }), undefined);
+  assert.equal(guard({ name: 'read', arguments: { file_path: '/work/alice/fatfish/plugins/dsh-ego/lib/gate.js' } }), undefined);
   assert.equal(guard({ name: 'memory_recall', arguments: { query: 'x' } }), undefined, '别的工具不经过这道守卫');
 
   const opened = await openAgentSession(deps, {
