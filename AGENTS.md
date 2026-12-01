@@ -29,6 +29,13 @@ npm test                             # = node --test test/*.test.mjs
 - `DSH_EGO_PLANS_PATH`：方案落盘文件
 - `DSH_EGO_PRICE_CLOCK`：外部谷价时钟模块路径
 
+## 票台两个开关
+
+- `ticketZombieHours`：未终态票从 `statusSince` 起超过这么多小时就不算忙，单列 `zombie`。默认 `2`，`0` = 关闭僵尸豁免（退回「任一张未终态票都轮空」）。schema 在 `lib/config.js:282`（config schema），`lib/index.js:352` 乘 60 传给 `lib/ticket-gate.js:248` 的探针。
+- `skipWhenTicketsBusy`：票台有未终态票就轮空这一拍。默认 `true`，`false` = 关闭票台闸（有票也照跑；布尔键没有 0 档）。schema 在 `lib/config.js:275`（config schema）。
+- qqbot profile 已显式钉住两键（`~/.dsh/profiles/qqbot/cordis.patch.yml:1588` / `:1590`），不靠 schema 默认；改默认值先改 profile 再改代码，别让两处漂开。
+- 验：`grep -n 'ticketZombieHours\|skipWhenTicketsBusy' ~/.dsh/profiles/qqbot/cordis.patch.yml` 各 1 命中；`grep '票台探针' ~/fatfish/logs/dsh-ego.log | tail -3` 每行带 `zombie=`。
+
 ## 闸类改动怎么验
 
 票台闸、连败退避、安静时段这类「拍内闸」，验证只有两条路：
