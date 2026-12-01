@@ -20,6 +20,7 @@ import {
   formatBusyLog,
   formatProbeLog,
   formatUnknownLog,
+  formatZombieLog,
 } from '../lib/ticket-gate.js';
 
 /** 建一个最小票库：只有 id/state 两列，够投影查询用。 */
@@ -151,7 +152,7 @@ test('服务缺失 + 库不存在：保守按不空，source=none，原因写清
     assert.equal(result.source, 'none');
     assert.match(result.error, /没有 dispatcher\/tickets 服务/);
     assert.match(result.error, /读库失败/);
-    assert.match(formatProbeLog(result), /^\[ego\] 票台探针 source=none count=0 busy=1（/);
+    assert.match(formatProbeLog(result), /^\[ego\] 票台探针 source=none count=0 busy=1 zombie=0（/);
   } finally {
     cleanup(dir);
   }
@@ -250,11 +251,143 @@ test('日志文案：轮空/查不到/探针三套都固定可 grep', () => {
   assert.equal(formatUnknownLog(''), '[ego] 轮空：票台查不到（没拿到原因），按不空处理');
   assert.equal(
     formatProbeLog({ busy: true, count: 2, source: 'service', detail: 'service=2／sqlite=2' }),
-    '[ego] 票台探针 source=service count=2 busy=1（service=2／sqlite=2）',
+    '[ego] 票台探针 source=service count=2 busy=1 zombie=0（service=2／sqlite=2）',
   );
   assert.equal(
     formatProbeLog({ busy: false, count: 0, source: 'sqlite', detail: 'service 没拿到／sqlite=0' }),
-    '[ego] 票台探针 source=sqlite count=0 busy=0（service 没拿到／sqlite=0）',
+    '[ego] 票台探针 source=sqlite count=0 busy=0 zombie=0（service 没拿到／sqlite=0）',
   );
-  assert.equal(formatProbeLog({ busy: true, count: 0, source: 'none' }), '[ego] 票台探针 source=none count=0 busy=1');
+  assert.equal(
+    formatProbeLog({ busy: true, count: 0, source: 'none' }),
+    '[ego] 票台探针 source=none count=0 busy=1 zombie=0',
+  );
+});
+
+/** 带时间的票库：statusSince / updatedAt 都按「相对现在往前推几分钟」写。 */
+function makeAgedTicketDb(rows) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ego-aged-'));
+  const file = path.join(dir, 'tickets.db');
+  const db = new DatabaseSync(file);
+  db.exec('CREATE TABLE tickets (id TEXT PRIMARY KEY, state TEXT NOT NULL, statusSince TEXT, updatedAt TEXT)');
+  const insert = db.prepare('INSERT INTO tickets(id, state, statusSince, updatedAt) VALUES(?, ?, ?, ?)');
+  for (const row of rows) {
+    const since = new Date(Date.now() - row.ageMinutes * 60_000).toISOString();
+    const updated = new Date(Date.now() - (row.updatedAgeMinutes ?? row.ageMinutes) * 60_000).toISOString();
+    insert.run(row.id, row.state, since, updated);
+  }
+  db.close();
+  return { dir, file };
+}
+
+const HOUR = 60;
+
+test('僵尸豁免（service）：3 小时前的 running 不算忙，1 小时前的照旧算忙', async () => {
+  const tickets = [
+    { id: 't-old', status: 'running', ageMinutes: 3 * HOUR },
+    { id: 't-fresh', status: 'waiting', ageMinutes: 1 * HOUR },
+  ];
+  const probe = createTicketProbe({
+    readService: () => ({ payload: () => ({ counts: { openTotal: 2 }, tickets }) }),
+    readDb: () => {
+      throw new Error('这条只验 service 路');
+    },
+    zombieMinutes: 2 * HOUR,
+  });
+  const result = await probe();
+  assert.equal(result.count, 1, '只剩 1 小时那张算忙');
+  assert.equal(result.busy, true);
+  assert.equal(result.source, 'service');
+  assert.equal(result.zombie, 1);
+  assert.deepEqual(result.zombieIds, ['t-old']);
+  assert.equal(result.zombieHours, 2);
+  assert.match(formatProbeLog(result), /count=1 busy=1 zombie=1/);
+});
+
+test('僵尸豁免（service）：票台只剩僵尸票时放行', async () => {
+  const probe = createTicketProbe({
+    readService: () => ({
+      payload: () => ({
+        counts: { openTotal: 1 },
+        tickets: [{ id: 't-old', status: 'running', ageMinutes: 3 * HOUR }],
+      }),
+    }),
+    readDb: () => {
+      throw new Error('这条只验 service 路');
+    },
+    zombieMinutes: 2 * HOUR,
+  });
+  const result = await probe();
+  assert.equal(result.busy, false);
+  assert.equal(result.count, 0);
+  assert.equal(result.zombie, 1);
+  assert.deepEqual(result.zombieIds, ['t-old']);
+  assert.equal(formatZombieLog(result.zombieIds, result.zombieHours), '[ego] 票台僵尸 ids=t-old 超过 2h 不算忙');
+});
+
+test('僵尸豁免（service）：zombieMinutes=0 退回旧行为，读 counts.openTotal、无僵尸字段', async () => {
+  const probe = createTicketProbe({
+    readService: () => ({
+      payload: () => ({
+        counts: { openTotal: 2 },
+        tickets: [
+          { id: 't-old', status: 'running', ageMinutes: 3 * HOUR },
+          { id: 't-fresh', status: 'waiting', ageMinutes: 1 * HOUR },
+        ],
+      }),
+    }),
+    readDb: () => 2,
+  });
+  const result = await probe();
+  assert.equal(result.count, 2);
+  assert.equal(result.busy, true);
+  assert.equal(result.zombie, undefined, '关闭时返回值形状跟接入前一致');
+  assert.equal(formatProbeLog(result), '[ego] 票台探针 source=service count=2 busy=1 zombie=0（service=2／sqlite=2）');
+});
+
+test('僵尸豁免（sqlite）：按 statusSince 过滤，updatedAt 再新也不算活', async () => {
+  const { dir, file } = makeAgedTicketDb([
+    // 僵尸票每 70 秒被重派写一条 rollback：updatedAt 很新，statusSince 停在 3 小时前
+    { id: 't-old', state: 'running', ageMinutes: 3 * HOUR, updatedAgeMinutes: 1 },
+    { id: 't-fresh', state: 'blocked', ageMinutes: 1 * HOUR },
+    { id: 't-done', state: 'done', ageMinutes: 5 * HOUR },
+  ]);
+  try {
+    assert.equal(await countOpenFromDb(file, 2 * HOUR), 1, '只剩 1 小时那张算忙');
+    const probe = createTicketProbe({ readService: () => undefined, dbPath: file, zombieMinutes: 2 * HOUR });
+    const result = await probe();
+    assert.equal(result.busy, true);
+    assert.equal(result.count, 1);
+    assert.equal(result.source, 'sqlite');
+    assert.equal(result.zombie, 1);
+    assert.deepEqual(result.zombieIds, ['t-old']);
+    assert.match(result.detail, /sqlite=1/);
+
+    const onlyZombie = makeAgedTicketDb([{ id: 't-old', state: 'running', ageMinutes: 3 * HOUR }]);
+    try {
+      const freed = await createTicketProbe({ readService: () => undefined, dbPath: onlyZombie.file, zombieMinutes: 2 * HOUR })();
+      assert.equal(freed.busy, false, '只剩僵尸票就放行');
+      assert.equal(freed.count, 0);
+      assert.equal(freed.zombie, 1);
+    } finally {
+      cleanup(onlyZombie.dir);
+    }
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('僵尸豁免（sqlite）：zombieMinutes=0 时 SQL 不加时间条件，行为同接入前', async () => {
+  const { dir, file } = makeAgedTicketDb([
+    { id: 't-old', state: 'running', ageMinutes: 3 * HOUR },
+    { id: 't-done', state: 'dropped', ageMinutes: 5 * HOUR },
+  ]);
+  try {
+    assert.equal(await countOpenFromDb(file), 1);
+    const result = await createTicketProbe({ readService: () => undefined, dbPath: file })();
+    assert.equal(result.count, 1);
+    assert.equal(result.busy, true);
+    assert.equal(result.zombie, undefined);
+  } finally {
+    cleanup(dir);
+  }
 });

@@ -26,6 +26,9 @@
         # 这一拍就直接轮空（不提议、不开票、不发消息），只记日志和 state.busySkips。
         # 查不到票台（服务不在、库打不开）也按「不空」保守跳过。
         skipWhenTicketsBusy: true
+        # 票台闸的僵尸豁免（小时）：未终态票从 statusSince 起超过这么久就不算忙
+        # （只单列成僵尸、另打一行日志）。0 = 关闭，退回「任一张未终态票都轮空」。
+        ticketZombieHours: 2
         # 命中线 35%：没掷中什么都不做，一分钟就过去了
         diceProbability: 0.35
         offPeakOnly: true

@@ -95,7 +95,7 @@ test('票台有未终态票：这一拍直接轮空，不提议、记计数、�
   assert.equal(rig.state.busySkips, 1);
   assert.ok(rig.logs.some((line) => line === '[ego] 轮空：票台有 2 张未终态票（open/running/waiting/blocked）'));
   assert.ok(
-    rig.logs.some((line) => line === '[ego] 票台探针 source=service count=2 busy=1（service=2／sqlite=2）'),
+    rig.logs.some((line) => line === '[ego] 票台探针 source=service count=2 busy=1 zombie=0（service=2／sqlite=2）'),
     '轮空那拍也要留探针来源行',
   );
   assert.ok(rig.state.nextRunAt > NOW, '轮空也要把下一拍排上，不能停摆');
@@ -317,4 +317,49 @@ test('ask：学到的目标会话 scope 认不出也照发，私聊限制不挡�
   assert.equal(result.ok, true, `学到的目标会话应该放行：${JSON.stringify(result)}`);
   assert.equal(sent.length, 1);
   assert.match(sent[0], /这句话已经批过/);
+});
+
+test('票台只剩僵尸票：不算忙，照常掷骰，另打一行僵尸日志', async () => {
+  const rig = makeRig({
+    probe: {
+      busy: false,
+      count: 0,
+      source: 'service',
+      zombie: 1,
+      zombieIds: ['t-old'],
+      zombieHours: 2,
+      detail: 'service=0／sqlite=0',
+    },
+  });
+  await rig.round.tick(NOW);
+
+  assert.equal(rig.calls.propose, 1, '僵尸票不该再挡住这一拍');
+  assert.equal(rig.state.busySkips, 0, '放行不算轮空');
+  assert.ok(rig.logs.some((line) => line.startsWith('[ego] 票台探针 source=service count=0 busy=0 zombie=1')));
+  assert.ok(
+    rig.logs.some((line) => line === '[ego] 票台僵尸 ids=t-old 超过 2h 不算忙'),
+    '僵尸票要单独留一行，说清是超龄豁免',
+  );
+});
+
+test('僵尸票和活票混着：仍按忙轮空，僵尸行照留', async () => {
+  const rig = makeRig({
+    probe: {
+      busy: true,
+      count: 1,
+      source: 'service',
+      zombie: 1,
+      zombieIds: ['t-old'],
+      zombieHours: 2,
+      detail: 'service=1／sqlite=1',
+    },
+  });
+  await rig.round.tick(NOW);
+
+  assert.equal(rig.calls.propose, 0, '还有一张活票就不许插话');
+  assert.equal(rig.state.busySkips, 1);
+  assert.ok(
+    rig.logs.some((line) => line.startsWith('[ego] 票台探针 source=service count=1 busy=1 zombie=1')),
+  );
+  assert.ok(rig.logs.some((line) => line === '[ego] 票台僵尸 ids=t-old 超过 2h 不算忙'));
 });
