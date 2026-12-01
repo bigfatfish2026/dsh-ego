@@ -241,19 +241,28 @@ test('渲染：0 条不加段', () => {
   assert.deepEqual(renderLessonLines([{ id: 'x', rule: '' }]), []);
 });
 
-test('渲染：有规则时一句一行，整段 ≤520 字', () => {
-  const lessons = [lessonOf('a', 5), lessonOf('b', 3)];
+test('渲染：多条时标题条数等于实际正文行数', () => {
+  const lessons = [lessonOf('a', 5), lessonOf('b', 3), lessonOf('c', 1)];
   const lines = renderLessonLines(lessons);
-  assert.match(lines[0], /近期反复被拦的毛病/);
+  assert.equal(lines.length, 4, '标题 + 3 条');
+  assert.match(lines[0], /全局 3 条/);
   assert.ok(lines.slice(1).every((one) => one.startsWith('· ')));
   assert.ok([...lines.join('\n')].length <= LESSON_PROMPT_MAX);
 });
 
-test('渲染：规则特别长时截断到 520 字以内', () => {
+test('渲染：规则特别长时截断到 520 字以内，标题只数实际渲染的条数', () => {
   const lessons = Array.from({ length: 6 }, (_, i) => lessonOf(`l${i}`, 10 - i, NOW, '很长的规则'.repeat(40)));
-  const text = renderLessonLines(lessons).join('\n');
+  const lines = renderLessonLines(lessons);
+  const body = lines.slice(1);
+  assert.ok(body.length > 0 && body.length < lessons.length, `只放了 ${body.length} 条`);
+  assert.match(lines[0], new RegExp(`全局 ${body.length} 条`), '标题条数按实际正文行数算，不是候选总数');
+  const text = lines.join('\n');
   assert.ok([...text].length <= LESSON_PROMPT_MAX, `实际 ${[...text].length} 字`);
   assert.ok(text.endsWith('…'));
+});
+
+test('渲染：预算连一条正文都放不下时返回空数组', () => {
+  assert.deepEqual(renderLessonLines([lessonOf('a', 5)], { max: 10 }), []);
 });
 
 test('渲染：5 条各 90 字时五条都完整放下，不被截', () => {
