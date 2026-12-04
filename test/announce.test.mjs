@@ -12,6 +12,7 @@ import {
   buildAnnounceLog,
   buildAnnounceText,
   createAnnouncer,
+  processInstanceFingerprint,
 } from '../lib/announce.js';
 
 const FACTS = { version: '0.1.3' };
@@ -53,6 +54,60 @@ test('每进程只成功报一次：第二次直接跳过，send 调用次数还
   assert.equal(second.skipped, true);
   assert.equal(sends, 1, '同一条 send 通道只该被调一次');
   assert.equal(announcer.sent, true);
+});
+
+test('进程实例指纹：同 pid、同启动时刻得同一串，pid 或启动时刻一变就换', () => {
+  const a = processInstanceFingerprint({ pid: 4321, now: 900_000, uptimeSeconds: 100 });
+  const b = processInstanceFingerprint({ pid: 4321, now: 900_000, uptimeSeconds: 100 });
+  assert.equal(a, b, '同一次调用两次算出来的指纹必须一样');
+  assert.equal(a, '4321:800');
+  // 同一个进程跑久了，now 和 uptime 同步涨，反推的启动时刻不变
+  assert.equal(processInstanceFingerprint({ pid: 4321, now: 1_200_000, uptimeSeconds: 400 }), a);
+  assert.notEqual(processInstanceFingerprint({ pid: 4322, now: 900_000, uptimeSeconds: 100 }), a, 'pid 变了=真重启');
+  assert.notEqual(processInstanceFingerprint({ pid: 4321, now: 900_000, uptimeSeconds: 30 }), a, '启动时刻变了=真重启');
+});
+
+test('热加载同进程：指纹跟 lastOwner 一样就不重发「刚重启完」', async () => {
+  const lines = [];
+  let sends = 0;
+  const announcer = createAnnouncer({
+    owner: '4321:800',
+    lastOwner: '4321:800',
+    targetId: () => 'sess-abc',
+    send: async () => {
+      sends += 1;
+      return { ok: true };
+    },
+    log: (line) => lines.push(line),
+    facts: () => FACTS,
+  });
+  const result = await announcer.announce();
+  assert.equal(result.ok, false);
+  assert.equal(result.skipped, true);
+  assert.equal(sends, 0, '同一个进程实例只该报一次，热加载不许再注入');
+  assert.ok(lines.some((l) => l.includes('同一进程实例') && l.includes('热加载不重发')));
+});
+
+test('进程指纹变了（真重启）：照常报一次，并把新指纹交回去落盘', async () => {
+  const lines = [];
+  const sentOwners = [];
+  let sends = 0;
+  const announcer = createAnnouncer({
+    owner: '4322:800',
+    lastOwner: '4321:800',
+    targetId: () => 'sess-abc',
+    send: async () => {
+      sends += 1;
+      return { ok: true };
+    },
+    log: (line) => lines.push(line),
+    facts: () => FACTS,
+    onSent: (owner) => sentOwners.push(owner),
+  });
+  assert.equal((await announcer.announce()).ok, true);
+  assert.equal(sends, 1);
+  assert.deepEqual(sentOwners, ['4322:800'], '发成功后要把新指纹交给 state 落盘');
+  assert.ok(lines.some((l) => l.includes('开机自报已发出')));
 });
 
 test('还没有目标会话：不发、不崩、记一行日志，之后学到了还能发', async () => {
