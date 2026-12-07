@@ -88,10 +88,10 @@ test('GA17：默认 11 条素材里 9 条是方向描述；timer 名单点名两
       '.git/refs/heads/main',
       '.git/refs/remotes/origin/main',
       '.git/logs/refs/heads/main',
-      // 素材开头写的是本仓 .git 的绝对落点，被 ② 路按无后缀路径收进来（剥掉前导斜杠）
-      path.join(repoRoot, '.git').slice(1),
+      // 素材开头写的是 `~/fatfish/plugins/dsh-ego/.git`；`~` 开头的裸路径不算锚点
+      // （looksLikeBarePath :101，与本文件 :163 同一口径），所以只有三个 ref/reflog 锚点。
     ].sort(),
-    'sync 那条四个锚点：本仓 .git 的绝对落点，加两个 ref 和 reflog（数领先/落后几条提交靠它），ref 走相对写法',
+    'sync 那条三个锚点：两个 ref 加 reflog（数领先/落后几条提交靠它），相对本仓根写',
   );
   for (const text of texts.filter((one) => !anchored.includes(one))) {
     assert.deepEqual(materialFilePaths(text), [], `这条素材不该抓出锚点：${text}`);
