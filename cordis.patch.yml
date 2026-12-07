@@ -142,7 +142,7 @@
           #   materialCooldownMinutes 同一条素材（按正文认）窗口内不再进候选；
           #   selfCooldownMinutes    「优化插件自己」这一档（含正文提到 dsh-ego 的条目）。
           # 节奏快的时候要往下调：每 15 分钟一拍、命中线 60%、夜里不限条数时，
-          # 11 条素材按 12 小时锁会在后半夜被吃空，stage1 枚举不出候选格（日志只剩 stage1_empty）。
+          # 本文件 materials 那组素材按 12 小时锁会在后半夜被吃空，stage1 枚举不出候选格（日志只剩 stage1_empty）。
           # 下面两行是示例（不是生效值，默认 720 在 lib/config.js 的 DEFAULTS 里）：
           # 60 = 同一条素材锁 1 小时；单位是分钟不是小时。
           # materialCooldownMinutes: 60
