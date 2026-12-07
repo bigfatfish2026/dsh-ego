@@ -132,7 +132,7 @@ test('裁决提示词：intent.undo.howto 盯住能跑的命令，禁「无需�
   for (const word of ['「…」', '「略」', '「同上」', '「恢复原状」', '「无需撤回」']) {
     assert.ok(prompt.includes(word), `空话词 ${word} 要明令禁掉`);
   }
-  assert.match(prompt, /正例：「cp \/path\/a\.bak \/path\/a」/, '要给一条真能跑的正例');
+  assert.match(prompt, /正例：「cp ~\/fatfish\/backups\/a\.bak \/path\/a」/, '要给一条真能跑的正例');
   assert.match(prompt, /反例：「无需撤回：只读核查」/, '票面那条反例要原样点名');
   assert.match(prompt, /ticket\.goal 也别只写「不改任何文件」当撤回说明/, 'goal 不是撤回账本，别拿它顶');
 });

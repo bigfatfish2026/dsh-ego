@@ -156,7 +156,7 @@ test('stage2 提示词：undo.howto 要能跑，禁省略号与空话，带正�
     assert.ok(prompt.includes(word), `空话词 ${word} 要明令禁掉`);
   }
   assert.match(prompt, /禁只写标点/);
-  assert.match(prompt, /正例：`cp \/srv\/app\/logs\/app\.log\.bak /, '要给一条真能跑的正例');
+  assert.match(prompt, /正例：`cp ~\/fatfish\/backups\/app\.log\.bak \/srv\/app\/logs\/app\.log`/, '要给一条真能跑的正例');
   assert.match(prompt, /反例：`…`/);
   assert.match(prompt, /checkUndoHowto 按「没有任何命令」拒掉整拍/, '要说清 gate 在哪拦');
 });

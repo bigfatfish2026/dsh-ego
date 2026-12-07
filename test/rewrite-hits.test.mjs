@@ -41,7 +41,7 @@ const realPlan = (over = {}) => ({
 
 const GA6_REVERSIBILITY = 'reversibility 写宽了：候选 C01 的默认档是 manual，方案写的是 auto';
 const GA6_PATHS = 'intent.impact.paths 是空的：候选 C01 的默认影响面是 local-write，要填路径';
-const GA7_WHY = 'undo.howto 没命中 edit-config 的撤回模板（例：cp ~/.dsh/x.yml ~/.dsh/x.yml.bak && 改回原键），先问一句再动手';
+const GA7_WHY = 'undo.howto 没命中 edit-config 的撤回模板（例：cp ~/.dsh/x.yml ~/fatfish/backups/x.yml.bak && 改回原键），先问一句再动手';
 const GA10_WHY = 'idea 里的数字 37.7 在 evidence 的 value 里找不到出处';
 
 /** 那拍的 verdict：4 条降级 + 3 条未核 */
