@@ -10,6 +10,40 @@
   `countOpenFrom*` 保持返回数字，收成前者的薄包装。
 - 配置项 `ownerOpenId`（默认读 `QQBOT_OWNER_OPENID`）：用户私聊的 openid，会话 id 漂移时
   只认这条 c2c（`lib/config.js:295`、`lib/index.js:88`）。
+- 投递闸抽出 `lib/delivery.js`：投递阻塞判定（不在活表、宿主 `waiting`/`blocked`）收成一处，
+  round / night / force / route 统一调用；落点归类补 pending「排队待发」，drain 两道闸按它判。
+- 素材两层冷却窗口配置：`materialCooldownMinutes`（同一条素材按正文认）与
+  `selfCooldownMinutes`（「优化插件自己」这一档），默认各 720 分钟，`0` = 关掉该层；
+  越界或非数字回落默认并打日志，不整块拒加载。
+- **Scale-aware replay weights.** `lib/change-scale.js` buckets each pair's replayed plans
+  by change size — small (`files ≤1` and `writes ≤1`), medium, large (`files ≥3` or a step
+  touching delete / service / outbound) — and only the bucket of the pair's most recent plan
+  feeds the weight: down-weight when the same-bucket worse rate reaches 35% (small/medium) or
+  50% (large), with floors 0.4 / 0.6 / 0.8. `lib/replay.js` exports the pure `judgeChange`
+  comparison and `loadScaleHistory` (mtime+size cached; 283 rows ≈143 ms cold, 0 ms warm).
+  Grid multiplies combo × scale and clamps the result to 0.3–2.0; the deterministic sort path
+  is unchanged.
+- **Lessons: fold recurring rejections into the stage2 prompt.** `lib/lessons.js` counts the
+  rejection reasons already stored in `plans.jsonl` (gate reject/downgrade, veto hits, judge
+  reasons) over a 14-day window, folds them into at most 5 rule sentences (at most 2 per
+  primitive) kept in `~/.dsh-ego/lessons.json` (pruned after 14 days without a hit), and
+  `buildStage2Prompt` carries them as a ≤520-char block after the candidate table, before the
+  combo digest. Recomputation runs at most once per 24 hours and only when the window gained
+  ≥20 rejections; the log line is `lessons: N 条｜新增 M｜<ms>ms`.
+- **GA21 justify gate + combo-history routing (stage2).** A stage2 plan now has to answer
+  three questions — `justify.gain` / `surface` / `fallback`; missing, vague (under 8 chars
+  or pure filler), unanchored (`gain` with no number and no object/file/evidence), or
+  self-contradicting answers downgrade with `GA21` / code `GA21` and fall back to `silent`
+  after rewrites. Separately, `lib/combo-history.js` summarises `plans.jsonl` per `comboKey`
+  (win/loss, last 3 rejection reasons); grid multiplies the random pick weight by
+  `clamp((win+1)/(loss+1), 0.4, 1.5)` and the stage2 prompt carries a ≤300-char digest.
+  `justifyRequired` only governs the missing-field case, so replaying old records is unchanged.
+- 夜间汇总多一段「另有 … 撞到每夜上限」：被 `nightMaxDo` / `nightMaxAsk` 拦下的条目
+  以前只写一行日志就消失，早上那条汇总里一个字都没有（11-24 夜丢了 3 张 do，汇总
+  只说「还有 2 张」）。现在跳过的每一条都记进当夜账本（`do-skipped` / `ask-skipped`）
+  并进汇总。
+- `lib/night.js` 导出 `findNightTicketByContent` / `trimJournal`：前者按 goal+brief 在
+  夜间队列里找同一条活，后者统一「超上限丢最旧并报数」。
 
 ### Fixed
 
@@ -25,9 +59,33 @@
 - 夜间票入队当拍就递：`canDrainNight` 去掉 `windowOk` 参数，只看主会话在不在活表 / 阻塞态，
   安静时段不再挡；窗口只留给早上汇总 `sendNightDigest`（`lib/night.js:164`、
   `lib/engines/round.js:352`）。
+- 同一份活在夜间队列里重复入队：`ticketCallId` 只查白天队列与 `ticketRequests`，
+  查不到就发新序号，于是夜里重判一次就在 `nightTicket` 里排成两条、各吃一张每夜额度，
+  早上还连着推两遍。现在先查夜间队列并沿用原 callId，重复时记 `night_do_duplicate`。
+- 重复入队不再错加 `nightDoCount`、不再在账本里记一笔并不存在的新 do。
+- 夜间队列 / `state.nightTickets` 台账 / `state.nightJournal` 满 50（账本 200）条挤掉
+  最旧时留一行 `night_ledger_trim`，以前是静默 `shift()`。
+- gate 列宽口径抽出 `charWidth`：零宽字符（bidi 控制符 / BOM / 变体选择符 / 组合标记）
+  算 0 列，emoji（含 U+1FA70 起）与汉字算 2 列，`columns` / `truncateColumns` 统一走它。
+- gemini-decision 的决策请求统一走 magpie 的 `/v1/systemone`（3425）：`baseUrl` 默认值
+  从 3427 改到 3425，桥换了监听端口后不再打到空端口上。
+- `plans-log` 写日志时保留顶层 `callId`：mask 前先取出引擎生成的 UUID v4 拍号、落盘时写回，
+  不再被「≥20 字符连续 ASCII」规则抹成 `***`，回放还能按 callId 区分同一轮的不同版本；
+  嵌套键和正文里的 UUID 照洗。
+- `agent-run` 的平衡点解析：解析不了就继续往后扫，不再卡在第一个候选；字面量失败时
+  漏转义引号的问题一并修掉。
 
 ### Changed
 
+- **夜间 do 不再限额**：`nightMaxDo` 的插件默认值先与 2026-11-23 起现网 profile 的口径对齐、
+  从 0 收到 2（之前只有 profile 是 2，插件自带默认与注释放着「0 = 不限」，读代码的人会看错），
+  之后又放开回 0 = 不限（后半夜的小活成批落 `night_do_skipped`，11-25 夜就丢了 4 张）。
+  `limitReached` 本来就按 `max <= 0` 放行，这次只动默认值、注释和 profile；
+  `nightMaxAsk` 不动（仍是 2，只管夜里 ask 落工单池的条数，与早上推几张无关）。
+- `createRoundEngine` 新增可选依赖 `openNightStore`：夜间 ask 落池用的存储层可注入。
+  以前单测不注入，`nightAsk` 走真库 `~/.dsh/backlog/backlog.db`，跑一轮测试就往用户的
+  工单池里塞一条假「[夜] 不限的一条」（bl-mwvg2ujd-f42c）。现在 `test/night.test.mjs`
+  统一注入内存假存储，线上不传、行为不变。
 - 文档补记票台两个开关的默认值与语义（`AGENTS.md`）：`ticketZombieHours` 默认 2、
   `0` = 关闭僵尸豁免；`skipWhenTicketsBusy` 默认 `true`、`false` = 关闭票台闸
   （布尔键没有 0 档）。
@@ -41,40 +99,17 @@
 - GA17 测试口径钉死：`~/fatfish/plugins/dsh-ego/.git` 这类 `~` 开头的裸路径不算锚点，sync 素材只认
   `.git/refs/heads/main` / `.git/refs/remotes/origin/main` / `.git/logs/refs/heads/main` 三条
   （`test/ga17-anchor.test.mjs:75`，只改断言，行为不变）。
+- `arbiterCtxOf` 收成 `lib/rewrite.js` 单一实现：`lib/replay.js` 转调薄适配，两份重复实现合并。
+- sync 素材锚点改用文件：内联 `.git/refs/heads/main` 与 `.git/refs/remotes/origin/main`
+  两个锚点，同步方向改读文件比 sha，不再扫目录猜；再补 `.git/logs/refs/heads/main`
+  reflog 锚点（只记 main，不受 checkout 干扰）；gate 的锚点判据同时认无后缀目录段路径
+  （如 `fatfish/plugins/dsh-ego`）。
+- 转 public 前清掉工作树里的 `~` 绝对路径；素材池第 11 条的 3 处家目录路径改 `~` 口径。
 
 ## [1.1.0] - 2026-11-24
 
 ### Added
 
-- **Scale-aware replay weights.** `lib/change-scale.js` buckets each pair's replayed plans
-  by change size — small (`files ≤1` and `writes ≤1`), medium, large (`files ≥3` or a step
-  touching delete / service / outbound) — and only the bucket of the pair's most recent plan
-  feeds the weight: down-weight when the same-bucket worse rate reaches 35% (small/medium) or
-  50% (large), with floors 0.4 / 0.6 / 0.8. `lib/replay.js` exports the pure `judgeChange`
-  comparison and `loadScaleHistory` (mtime+size cached; 283 rows ≈143 ms cold, 0 ms warm).
-  Grid multiplies combo × scale and clamps the result to 0.3–2.0; the deterministic sort path
-  is unchanged.
-- **Lessons: fold recurring rejections into the stage2 prompt.** `lib/lessons.js` counts the
-  rejection reasons already stored in `plans.jsonl` (gate reject/downgrade, veto hits, judge
-  reasons) over a 14-day window, folds them into at most 5 rule sentences kept in
-  `~/.dsh-ego/lessons.json` (pruned after 14 days without a hit), and `buildStage2Prompt`
-  carries them as a ≤400-char block after the candidate table, before the combo digest.
-  Recomputation runs at most once per 24 hours and only when the window gained ≥20
-  rejections; the log line is `lessons: N 条｜新增 M｜<ms>ms`.
-- **GA21 justify gate + combo-history routing (stage2).** A stage2 plan now has to answer
-  three questions — `justify.gain` / `surface` / `fallback`; missing, vague (under 8 chars
-  or pure filler), unanchored (`gain` with no number and no object/file/evidence), or
-  self-contradicting answers downgrade with `GA21` / code `GA21` and fall back to `silent`
-  after rewrites. Separately, `lib/combo-history.js` summarises `plans.jsonl` per `comboKey`
-  (win/loss, last 3 rejection reasons); grid multiplies the random pick weight by
-  `clamp((win+1)/(loss+1), 0.4, 1.5)` and the stage2 prompt carries a ≤300-char digest.
-  `justifyRequired` only governs the missing-field case, so replaying old records is unchanged.
-- 夜间汇总多一段「另有 … 撞到每夜上限」：被 `nightMaxDo` / `nightMaxAsk` 拦下的条目
-  以前只写一行日志就消失，早上那条汇总里一个字都没有（11-24 夜丢了 3 张 do，汇总
-  只说「还有 2 张」）。现在跳过的每一条都记进当夜账本（`do-skipped` / `ask-skipped`）
-  并进汇总。
-- `lib/night.js` 导出 `findNightTicketByContent` / `trimJournal`：前者按 goal+brief 在
-  夜间队列里找同一条活，后者统一「超上限丢最旧并报数」。
 - 第八档动机 `solution`「取已定方案并落地」：每拍只读 `~/.dsh/backlog/backlog.db` 取
   `status=已定方案` 的条目，stage2 只挑其中一条、只做方案的第一步（改文件 / 改配置），
   开票 goal 按「执行已定方案 <bl-id>：…；只做第一步：…；完成后把该条目改已完成」拼。
@@ -83,27 +118,8 @@
   三道都进 `REWRITE_GATE_ACTIONS` 落 `ask`，命中先打回重写、改不好再问人。
 - 配置项 `backlogPath`（默认 `~/.dsh/backlog/backlog.db`，只读，读不到按空池处理）。
 
-### Fixed
-
-- 同一份活在夜间队列里重复入队：`ticketCallId` 只查白天队列与 `ticketRequests`，
-  查不到就发新序号，于是夜里重判一次就在 `nightTicket` 里排成两条、各吃一张每夜额度，
-  早上还连着推两遍。现在先查夜间队列并沿用原 callId，重复时记 `night_do_duplicate`。
-- 重复入队不再错加 `nightDoCount`、不再在账本里记一笔并不存在的新 do。
-- 夜间队列 / `state.nightTickets` 台账 / `state.nightJournal` 满 50（账本 200）条挤掉
-  最旧时留一行 `night_ledger_trim`，以前是静默 `shift()`。
-
 ### Changed
 
-- **夜间 do 不再限额**：`nightMaxDo` 的插件默认值与现网 profile 一起改成 0 = 不限
-  （11-23 收紧到 2 之后，后半夜的小活成批落 `night_do_skipped`，11-25 夜就丢了 4 张）。
-  `limitReached` 本来就按 `max <= 0` 放行，这次只动默认值、注释和 profile；
-  `nightMaxAsk` 不动（仍是 2，只管夜里 ask 落工单池的条数，与早上推几张无关）。
-- `createRoundEngine` 新增可选依赖 `openNightStore`：夜间 ask 落池用的存储层可注入。
-  以前单测不注入，`nightAsk` 走真库 `~/.dsh/backlog/backlog.db`，跑一轮测试就往用户的
-  工单池里塞一条假「[夜] 不限的一条」（bl-mwvg2ujd-f42c）。现在 `test/night.test.mjs`
-  统一注入内存假存储，线上不传、行为不变。
-- `nightMaxDo` / `nightMaxAsk` 的**插件默认值**从 0 改成 2，与 2026-11-23 起现网 profile
-  的口径对齐（之前只有 profile 是 2，插件自带默认与注释放着「0 = 不限」，读代码的人会看错）。
 - 动机定义收成单一来源 `lib/motivations.js`（id / 权重 / 原语 / 素材关键词 / 是否允许单段读）；
   `proposer.js` 白名单、`grid.js` 的权重与原语表、`grid.js` 与 `gate.js` 两份单段读白名单
   全部从这张表派生，加一档动机不再要改五处。
