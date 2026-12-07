@@ -8,6 +8,8 @@
   就不算忙，单列 `zombie`，探针日志行尾带 `zombie=N`，另打一行被豁免的票号。
   `ticket-gate.js` 新增 `scanOpenFromService` / `scanOpenFromDb` 返回 `{count, zombieIds}`，
   `countOpenFrom*` 保持返回数字，收成前者的薄包装。
+- 配置项 `ownerOpenId`（默认读 `QQBOT_OWNER_OPENID`）：用户私聊的 openid，会话 id 漂移时
+  只认这条 c2c（`lib/config.js:295`、`lib/index.js:88`）。
 
 ### Fixed
 
@@ -16,12 +18,29 @@
 - 开机自报改进程实例指纹（pid + 进程启动秒）并落 `state.announceOwner`：同一进程里的
   hmr 热加载不再重复发「刚重启完」，只有真重启（pid 或启动时刻变）才重报；
   12-04 21:41:09 与 21:42:34 连报两遍的问题由此修掉。
+- 会话 id 漂移兜底：qqbot 重启 warmup 会把会话 id 换成新铸的，`state.targetSession` 还停在旧 id
+  时按会话 key 末段 openid 认主私聊——只认 `cfg.ownerOpenId` 那条 c2c，凑不出唯一一条就不猜，
+  学到新 id 落盘，日志「目标会话 id 漂移：…」（`lib/engines/round.js:98`）。`lib/helpers.js`
+  的 scope 解析扩成 `makeSessionResolver`，同时给 `scopeOf` / `keyOf`（`lib/helpers.js:113`）。
+- 夜间票入队当拍就递：`canDrainNight` 去掉 `windowOk` 参数，只看主会话在不在活表 / 阻塞态，
+  安静时段不再挡；窗口只留给早上汇总 `sendNightDigest`（`lib/night.js:164`、
+  `lib/engines/round.js:352`）。
 
 ### Changed
 
 - 文档补记票台两个开关的默认值与语义（`AGENTS.md`）：`ticketZombieHours` 默认 2、
   `0` = 关闭僵尸豁免；`skipWhenTicketsBusy` 默认 `true`、`false` = 关闭票台闸
   （布尔键没有 0 档）。
+- glob 不写 `path` 时，read-guard 按 pattern 的静态目录前缀取搜索根（`fatfish/plans/**\/*.md`
+  → `<cwd>/fatfish/plans`），带前缀的 glob 不再被当成从 cwd 整根搜而误拦（`lib/read-guard.js:89`）。
+- 素材池扩写：status 素材写清判据（温度 ≥78℃、内存/磁盘/swap/CPU >85%、每核负载 >1.5，日志
+  只翻 `service-watch.log` / `presence.log` 尾部）；self 自指方案必须带外部 https 资料与本仓
+  「文件:行号」；sync 素材路径写成本仓 `.git`。`readEvidence` 注释改成「建议开 strict」。
+- 文档图只留 png：`docs/figures/draw_*.py` 不再写 svg 母版，删掉 `docs/img/*.svg`，README 引 `.png`。
+- stage2 提示词：`pick` 键每拍必须出现，值只能是 C 编号或空串（`lib/proposer.js:916`）。
+- GA17 测试口径钉死：`~/fatfish/plugins/dsh-ego/.git` 这类 `~` 开头的裸路径不算锚点，sync 素材只认
+  `.git/refs/heads/main` / `.git/refs/remotes/origin/main` / `.git/logs/refs/heads/main` 三条
+  （`test/ga17-anchor.test.mjs:75`，只改断言，行为不变）。
 
 ## [1.1.0] - 2026-11-24
 
