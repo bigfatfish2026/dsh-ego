@@ -538,7 +538,7 @@ arbiter_fail:超时｜2 条按 unsupported 放行
 
 排期本身是一个一次性 `setTimeout`（`armWake`）推到「整点 + 随机」那个点，`nextRunAt` 只是记在状态里给人看和降级用。热加载、进程挂起、时钟跳变都可能把这个 timer 弄丢，所以有两道兜底：apply 收尾按已有 `nextRunAt` 重新 arm 一次；另有一条 25 秒的低频轮询（`lib/safety-poll.js`）盯着 `nextRunAt`，过期且没有在跑的拍就补一拍。它只读内存里的三个字段，不读盘、不碰服务句柄。
 
-手动催拍（`touch ~/.dsh-ego/force`）**跳过**骰子、安静时段、峰价窗口、`nextRunAt` 排期、`retryAfterAt`；**保留** `enabled`、`privateOnly`、必须有目标会话、同一时刻只跑一拍。跑完不动 `nextRunAt`，`failStreak` 按正常拍处理；日志里先找 `[debug]` 那两行，别把 debug 拍当成「它半夜自己醒了」。
+手动催拍（`touch ~/fatfish/dsh-ego.force`；触发文件代码默认是 `~/.dsh-ego/force`，本机 profile 的 `forceTriggerPath` 覆盖成 `~/fatfish/dsh-ego.force`，照抄用 profile 那个）**跳过**骰子、安静时段、峰价窗口、`nextRunAt` 排期、`retryAfterAt`；**保留** `enabled`、`privateOnly`、必须有目标会话、同一时刻只跑一拍。跑完不动 `nextRunAt`，`failStreak` 按正常拍处理；日志里先找 `[debug]` 那两行，别把 debug 拍当成「它半夜自己醒了」。
 
 ## ask 文案的硬规矩
 

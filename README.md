@@ -60,10 +60,10 @@ dsh --profile <name> --dump-config | grep 'dsh-ego'
 
 ## 手动催一拍与重放
 
-不等整点和骰子，现在就要看链路跑通：
+不等整点和骰子，现在就要看链路跑通。触发文件代码默认是 `~/.dsh-ego/force`（`lib/force.js`），本机 profile 的 `forceTriggerPath` 覆盖成 `~/fatfish/dsh-ego.force`——照抄时用 profile 里那个，否则 touch 的文件没人看：
 
 ```sh
-touch ~/.dsh-ego/force                # 15 秒内跑一拍：跳过骰子/安静时段/峰价/排期
+touch ~/fatfish/dsh-ego.force         # 15 秒内跑一拍：跳过骰子/安静时段/峰价/排期
 node scripts/replay.js                # 拿落盘的旧 plan 原地重跑 gate + veto
 node scripts/replay.js --changed      # 只列前后有变化的
 node scripts/replay.js --arbiter      # 连 arbiter 一起重放（会真调模型、花钱，默认关）
