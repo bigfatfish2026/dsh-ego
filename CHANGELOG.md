@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Added
+
+- 票台闸新增僵尸豁免：未终态票从 `statusSince` 起超过 `ticketZombieHours`（默认 2，`0` = 关闭）
+  就不算忙，单列 `zombie`，探针日志行尾带 `zombie=N`，另打一行被豁免的票号。
+  `ticket-gate.js` 新增 `scanOpenFromService` / `scanOpenFromDb` 返回 `{count, zombieIds}`，
+  `countOpenFrom*` 保持返回数字，收成前者的薄包装。
+
+### Fixed
+
+- lessons 段头标题的条数改按实际渲染行数算：`renderLessonLines` 先按预算挑正文、
+  再用 `body.length` 出标题，正文被截断或一条都放不下时不再按候选总数虚报条数。
+- 开机自报改进程实例指纹（pid + 进程启动秒）并落 `state.announceOwner`：同一进程里的
+  hmr 热加载不再重复发「刚重启完」，只有真重启（pid 或启动时刻变）才重报；
+  12-04 21:41:09 与 21:42:34 连报两遍的问题由此修掉。
+
+### Changed
+
+- 文档补记票台两个开关的默认值与语义（`AGENTS.md`）：`ticketZombieHours` 默认 2、
+  `0` = 关闭僵尸豁免；`skipWhenTicketsBusy` 默认 `true`、`false` = 关闭票台闸
+  （布尔键没有 0 档）。
+
 ## [1.1.0] - 2026-11-24
 
 ### Added

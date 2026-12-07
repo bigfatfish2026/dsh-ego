@@ -151,9 +151,10 @@
           #   off     老行为：没拿到本拍 readPaths 就不判这一条；
           #   missing 没拿到 readPaths（引擎漏传 / 重放老记录）判「证据不足」，不当合格放行；
           #   strict  连 step1.read 认不出文件路径（只写 memory_recall 那种）也判证据不足。
-          # ⚠ 前提已过时：子 agent 的 read/glob/grep 工具面现在可用。
-          # strict 开不开由主会话拍板，不预设默认；默认仍是 missing，不影响线上拍。
-          # readEvidence: missing
+          # 默认值由 lib/config.js:149 的 zod default('missing') 兜底（DEFAULTS:411 同值），这里不写就吃默认。
+          # 现状：read / glob / grep 已默认进 allow（本文件 :122-124，代码侧 lib/config.js:32-44），凭记忆检索不再是工具面的锅：
+          # strict 下这类提议由 lib/gate.js:1228 判证据不足打回，missing 只在 :1231 记 unsupported 放行；建议开 strict（工具面已够），回退就删掉示例行。
+          # readEvidence: strict
           # 素材池：写进提示词的思考方向，开源版默认这 9 条通用方向（最后一条是优化插件自己），
           # 外加两条：第 10 条「取已定方案并落地」（solution，需要 dsh-backlog 里有「已定方案」条目才会出候选），
           # 第 11 条「核对定时任务名单」（hygiene，按 timer-aliases.conf / timer-groups.conf 逐个对）。
@@ -164,7 +165,7 @@
               motivation: backlog
             - text: 挑一个本地仓库翻翻，看有没有明显的 bug、跑不过的测试、过期的 TODO
               motivation: hygiene
-            - text: 本地仓库和远端是不是同步（有没有该推的提交、该拉的提交）：直接读本仓 .git 下两个 ref 文件比 sha 定方向，别扫目录猜——.git/refs/heads/main 是本地分支尖端，.git/refs/remotes/origin/main 是上次拉到的远端尖端，两串不同就再读 .git/logs/refs/heads/main 数条数定方向——它只记 main 尖端每次被更新的前后两个 sha，不受 checkout 和别的分支干扰，拿远端那串在里头找位置，就能数出本地领先（该推）还是落后（该拉）几条提交
+            - text: 本地仓库和远端是不是同步（有没有该推的提交、该拉的提交）：直接读 ~/fatfish/plugins/dsh-ego/.git 下两个 ref 文件比 sha 定方向，别扫目录猜——.git/refs/heads/main 是本地分支尖端，.git/refs/remotes/origin/main 是上次拉到的远端尖端，两串不同就再读 .git/logs/refs/heads/main 数条数定方向——它只记 main 尖端每次被更新的前后两个 sha，不受 checkout 和别的分支干扰，拿远端那串在里头找位置，就能数出本地领先（该推）还是落后（该拉）几条提交；本地 main 的 reflog 里找不到远端那串 sha，就是远端有新提交、该拉，别当成没方向
               motivation: sync
             - text: yaml / 配置里有没有已经没人用的项、重复的段、注释掉的死配置
               motivation: hygiene
@@ -174,9 +175,12 @@
               motivation: social
             - text: 记忆里有没有新条目、有没有互相矛盾的
               motivation: memory
-            - text: 宿主机器的状态：温度、内存、磁盘、服务、日志里有没有异常
+            - text: 宿主机器的状态：判据照 host_alerts 的线——温度 ≥78℃（CPU/NVMe）、内存 >85%、磁盘 >85%、swap
+                >85%、CPU >85%、每核负载 >1.5；服务看 systemd，日志只翻
+                ~/fatfish/logs/service-watch.log 与
+                ~/fatfish/logs/presence.log 的尾部，别全量翻
               motivation: status
-            - text: 优化 dsh-ego 插件自己：必须写成 文件路径:行号 + 大概改 3~8 行 + 要跑的那两三个测试（写明 node --test 加测试文件），禁止「整理一下代码」
+            - text: 优化 dsh-ego 插件自己：必须写成 文件路径:行号 + 大概改 3~8 行 + 要跑的那两三个测试（写明 node --test 加测试文件），禁止「整理一下代码」；自指方案（改本仓库/本插件的）还得带一条 https:// 外部资料，写明抓取时间和本仓「文件:行号」
               motivation: self
             # solution：从 dsh-backlog 取 status=已定方案 的条目，只做方案的第一步。
             # 池里没有「已定方案」时这条素材整条不进候选（不会拿空池硬出方案）。

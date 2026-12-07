@@ -14,6 +14,17 @@ npm test                             # = node --test test/*.test.mjs
 
 测试数报实际输出，别拿 README 里的旧数字充数。
 
+## 死代码检测
+
+改完顺带跑一遍静态扫描（不在 `npm test` 里，也不卡提交）。现状：47 个 `.js` 源文件（`lib/` 46 + `scripts/` 1）、58 个 `test/*.test.mjs`。
+
+- `npx knip`：查未用文件/导出/依赖，输出分 `Unused files (N)`、`Unused exports (N)` 组，每条「路径:行:列 符号 类型」。仓库没装也没配，直接跑报 `Unused files (58)`（`test/*` 全在）、`Unused exports (295)`，属没配 entry 的误报；先配 `knip.json`（entry 含 `test/*.test.mjs`、`scripts/*.js`，project 限 `lib/**/*.js`）再判。
+- `npx ts-prune`：只查未用导出，输出 `路径:行 - 符号`；本仓库没 `tsconfig.json`，实测直接 `FileNotFoundError: File not found: .../tsconfig.json`，要用得补带 `allowJs` 的 tsconfig。
+
+怎么看：`Unused files` 先确认真没人引用；`Unused exports` 排除动态引用——宿主按名字调的导出、`lib/route.js` 给测试注入的函数、`import()` 加载都不算死；测试文件被报未用也是误报（`node --test` 按 glob 跑，没有静态 import）。判不准就留着。
+
+新增导出/文件前先跑一遍，避免又攒死代码。
+
 ## 测试边界
 
 测试不 import `lib/index.js`（它静态依赖宿主包，插件目录里通常没装，解析不到），
@@ -31,9 +42,9 @@ npm test                             # = node --test test/*.test.mjs
 
 ## 票台两个开关
 
-- `ticketZombieHours`：未终态票从 `statusSince` 起超过这么多小时就不算忙，单列 `zombie`。默认 `2`，`0` = 关闭僵尸豁免（退回「任一张未终态票都轮空」）。schema 在 `lib/config.js:282`（config schema），`lib/index.js:352` 乘 60 传给 `lib/ticket-gate.js:248` 的探针。
+- `ticketZombieHours`：未终态票从 `statusSince` 起超过这么多小时就不算忙，单列 `zombie`。默认 `2`，`0` = 关闭僵尸豁免（退回「任一张未终态票都轮空」）。schema 在 `lib/config.js:282`（config schema），`lib/index.js:355` 乘 60 传给 `lib/ticket-gate.js:248` 的探针。
 - `skipWhenTicketsBusy`：票台有未终态票就轮空这一拍。默认 `true`，`false` = 关闭票台闸（有票也照跑；布尔键没有 0 档）。schema 在 `lib/config.js:275`（config schema）。
-- qqbot profile 已显式钉住两键（`~/.dsh/profiles/qqbot/cordis.patch.yml:1588` / `:1590`），不靠 schema 默认；改默认值先改 profile 再改代码，别让两处漂开。
+- qqbot profile 已显式钉住两键（`~/.dsh/profiles/qqbot/cordis.patch.yml:1606` / `:1608`），不靠 schema 默认；改默认值先改 profile 再改代码，别让两处漂开。（行号 2026-12-03 核）
 - 验：`grep -n 'ticketZombieHours\|skipWhenTicketsBusy' ~/.dsh/profiles/qqbot/cordis.patch.yml` 各 1 命中；`grep '票台探针' ~/fatfish/logs/dsh-ego.log | tail -3` 每行带 `zombie=`。
 
 ## 闸类改动怎么验

@@ -16,8 +16,7 @@
     python3 docs/figures/draw_ego_tick_trace.py --data /tmp/my-tick.json --out /tmp/fig
 
 产物（默认写在 --out 里，名字由 BASE 决定）：
-    ego-tick-trace.svg  -- 矢量母版
-    ego-tick-trace.png  -- 栅格导出，宽度 = 2600 * --scale
+    ego-tick-trace.png  -- 栅格图，宽度 = 2600 * --scale
 """
 
 import argparse
@@ -163,7 +162,7 @@ def arrow(points, kind="main", label=None, label_at=None, anchor="middle"):
 
 
 def parse_args(argv=None):
-    ap = argparse.ArgumentParser(description="重画 dsh-ego 一拍轨迹图（ego-tick-trace.png/.svg）")
+    ap = argparse.ArgumentParser(description="重画 dsh-ego 一拍轨迹图（ego-tick-trace.png）")
     ap.add_argument("--out", default=str(HERE), help="产物目录，默认脚本所在目录")
     ap.add_argument("--scale", type=float, default=2.0,
                     help="PNG 相对画布的缩放倍数，默认 2（宽 5200）；README 用 0.6（宽 1560）")
@@ -251,9 +250,7 @@ def main(argv=None):
         )
 
     svg = header + "\n".join(panels + paths + node_shapes + texts + label_svg) + "\n</svg>\n"
-    svg_path = base.with_suffix(".svg")
     png_path = base.with_suffix(".png")
-    svg_path.write_text(svg, encoding="utf-8")
     png_w, png_h = round(width * args.scale), round(height * args.scale)
     cairosvg.svg2png(
         bytestring=svg.encode("utf-8"),
@@ -262,7 +259,6 @@ def main(argv=None):
         output_height=png_h,
         background_color="#FFFFFF",
     )
-    print(f"Wrote {svg_path}")
     print(f"Wrote {png_path} ({png_w} x {png_h})")
 
 

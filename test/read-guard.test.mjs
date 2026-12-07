@@ -13,6 +13,7 @@ import path from 'node:path';
 
 import {
   SENSITIVE_BASENAME_PATTERNS,
+  globRootOf,
   installReadGuard,
   readGuardDecision,
   sensitiveBasename,
@@ -108,6 +109,61 @@ test('grep/glob：点名凭据文件名、搜 home 或 ~/.dsh 整根、根下一
     assert.equal(readGuardDecision(call('grep', { pattern: 'cheapWindows', path: path.join(home, '.dsh/profiles/qqbot') }), opts), undefined);
     assert.equal(readGuardDecision(call('glob', { pattern: '**/*.md', path: path.join(home, 'fatfish/plans') }), opts), undefined);
     assert.equal(readGuardDecision(call('read', { file_path: path.join(home, 'fatfish/plans/backlog-bl-x-1234.md') }), opts), undefined, '仓库外正常路径不拦');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('glob：pattern 带静态目录前缀时按前缀算根，无前缀才回落 cwd', () => {
+  const { dir, home } = makeHome();
+  try {
+    const opts = { home, cwd: home };
+    // 前缀就是搜索根：不再被当成「从 home 整根搜」，正常取证路径放行
+    assert.equal(
+      readGuardDecision(call('glob', { pattern: 'fatfish/plans/**/*.md' }), opts),
+      undefined,
+      'fatfish/plans/**/*.md 必须放行',
+    );
+    assert.equal(
+      readGuardDecision(call('glob', { pattern: '~/fatfish/plans/**/*.md' }), opts),
+      undefined,
+      '~ 开头的静态前缀同样按前缀算根',
+    );
+    assert.equal(
+      readGuardDecision(call('glob', { pattern: 'repo/src/**/*.js' }), opts),
+      undefined,
+      '仓库内前缀放行',
+    );
+
+    // 前缀落在受保护目录，照旧拦
+    assert.match(readGuardDecision(call('glob', { pattern: '.dsh/**/*.yml' }), opts), /\.dsh/);
+    // 显式写 path 时仍以 path 为准
+    assert.ok(readGuardDecision(call('glob', { pattern: 'fatfish/plans/**/*.md', path: home }), opts));
+
+    // 无静态前缀回落 cwd=home，原断言不许回归
+    assert.ok(readGuardDecision(call('glob', { pattern: '*.js' }), opts), '*.js 无前缀仍按 home 根拦');
+    assert.ok(readGuardDecision(call('glob', { pattern: '**/*.md' }), opts), '**/*.md 无前缀仍按 home 根拦');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('globRootOf：取静态目录前缀，前缀不存在退到最近存在的目录，无前缀返回空串', () => {
+  const { dir, home } = makeHome();
+  try {
+    const opts = { home, cwd: home };
+    assert.equal(globRootOf('fatfish/plans/**/*.md', opts), path.join(home, 'fatfish/plans'));
+    assert.equal(globRootOf('~/fatfish/plans/**/*.md', opts), path.join(home, 'fatfish/plans'));
+    assert.equal(globRootOf('repo/src/*.js', opts), path.join(home, 'repo/src'));
+    assert.equal(
+      globRootOf('fatfish/plans/not-yet/**/*.md', opts),
+      path.join(home, 'fatfish/plans'),
+      '前缀还没建时退到最近存在的目录',
+    );
+    assert.equal(globRootOf(path.join(home, 'repo/src/*.js'), opts), path.join(home, 'repo/src'), '绝对路径也认');
+    assert.equal(globRootOf('*.js', opts), '', '无静态前缀');
+    assert.equal(globRootOf('**/*.md', opts), '', '无静态前缀');
+    assert.equal(globRootOf('', opts), '', '空 pattern');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

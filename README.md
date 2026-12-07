@@ -94,4 +94,4 @@ npm test                      # = node --test test/*.test.mjs
 
 ## License
 
-MIT
+MIT © bigfatfish2026

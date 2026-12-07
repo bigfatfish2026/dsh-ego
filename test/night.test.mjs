@@ -194,18 +194,18 @@ test('nightTicket 队列字段独立：不影响白天两类队列的内容', ()
   assert.equal(pendingCount(state, 'ticket'), 0, '白天的票队列没被碰到');
 });
 
-test('drain 闸：安静时段 / 主会话不在活表才拦；running 放行', () => {
-  assert.equal(canDrainNight({ windowOk: false, agent: { status: 'idle' } }), false, '夜间不提');
-  assert.equal(canDrainNight({ windowOk: true, agent: undefined }), false, '主会话不在活表');
-  assert.equal(canDrainNight({ windowOk: true, agent: null }), false, '同上');
-  assert.equal(canDrainNight({ windowOk: true, agent: { status: 'running' } }), true, 'running 也提：followup 排到下一轮');
-  assert.equal(canDrainNight({ windowOk: true, agent: { status: 'waiting' } }), false, '真阻塞态仍拦');
-  assert.equal(canDrainNight({ windowOk: true, agent: { status: 'blocked' } }), false, '同上');
+test('drain 闸：只看主会话在不在活表；窗口不再是条件', () => {
+  assert.equal(canDrainNight({ agent: { status: 'idle' } }), true, '夜里也提：入队当拍就递');
+  assert.equal(canDrainNight({ agent: undefined }), false, '主会话不在活表');
+  assert.equal(canDrainNight({ agent: null }), false, '同上');
+  assert.equal(canDrainNight({ agent: { status: 'running' } }), true, 'running 也提：followup 排到下一轮');
+  assert.equal(canDrainNight({ agent: { status: 'waiting' } }), false, '真阻塞态仍拦');
+  assert.equal(canDrainNight({ agent: { status: 'blocked' } }), false, '同上');
 });
 
-test('drain 闸：窗口恢复且主会话 idle（或没有 status 字段）放行', () => {
-  assert.equal(canDrainNight({ windowOk: true, agent: { status: 'idle' } }), true);
-  assert.equal(canDrainNight({ windowOk: true, agent: {} }), true, 'status 未定义按空闲处理（跟 findAgent 的语义一致）');
+test('drain 闸：主会话在活表且没有 status 字段也放行', () => {
+  assert.equal(canDrainNight({ agent: { status: 'idle' } }), true);
+  assert.equal(canDrainNight({ agent: {} }), true, 'status 未定义按空闲处理（跟 findAgent 的语义一致）');
 });
 
 test('票号回填：池里有这条工单就并进 ticket_ids，没有就回报错、不新建', async () => {

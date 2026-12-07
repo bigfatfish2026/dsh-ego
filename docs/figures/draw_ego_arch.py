@@ -12,8 +12,7 @@ stage2 plan）与 adjudicator（1 gate → 2 veto → 3 arbiter → 4 judge）�
     python3 docs/figures/draw_ego_arch.py --out /tmp/fig
 
 产物（默认写在 --out 里，名字由 BASE 决定）：
-    ego-arch.svg  -- 矢量母版，改图改这个
-    ego-arch.png  -- 栅格导出，宽度 = 1810 * --scale
+    ego-arch.png  -- 栅格图，宽度 = 1810 * --scale
 
 --data 可选：一份 JSON，只认 {"title": ..., "desc": ...} 两个键，用来换掉 SVG 里
 <title>/<desc> 的无障碍描述，不改图面文字。
@@ -32,7 +31,7 @@ W, H = 1810, 1190
 
 
 def parse_args(argv=None):
-    ap = argparse.ArgumentParser(description="重画 dsh-ego 架构图（ego-arch.png/.svg）")
+    ap = argparse.ArgumentParser(description="重画 dsh-ego 架构图（ego-arch.png）")
     ap.add_argument("--out", default=str(Path(__file__).resolve().parent),
                     help="产物目录，默认脚本所在目录")
     ap.add_argument("--scale", type=float, default=2.0,
@@ -389,9 +388,7 @@ svg_header = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}
 '''
 
 svg = svg_header + "\n".join(shapes + edges + texts) + "\n</svg>\n"
-svg_path = BASE.with_suffix(".svg")
 png_path = BASE.with_suffix(".png")
-svg_path.write_text(svg, encoding="utf-8")
 png_w, png_h = round(W * SCALE), round(H * SCALE)
 cairosvg.svg2png(
     bytestring=svg.encode("utf-8"),
@@ -400,5 +397,4 @@ cairosvg.svg2png(
     output_height=png_h,
     background_color="#FFFFFF",
 )
-print(f"Wrote {svg_path}")
 print(f"Wrote {png_path} ({png_w} x {png_h})")

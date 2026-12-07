@@ -265,7 +265,7 @@ test('补发：主会话 running 也照发（followup 排下一轮），已批�
   assert.equal(rig.state.pendingSayQueue.length, 0, '发出去了就销账');
 });
 
-test('夜间 drain：峰价不挡，安静时段照拦', async () => {
+test('夜间 drain：入队当拍就递，峰价 / 安静时段都不再是门槛', async () => {
   const PEAK = Date.parse('2026-11-16T10:00:00+08:00'); // 周一 10 点峰价
   const sent = [];
   const rig = makeRig({
@@ -293,13 +293,67 @@ test('夜间 drain：峰价不挡，安静时段照拦', async () => {
   });
   quietRig.state.targetSession = 'c2c:test';
   enqueuePending(quietRig.state, 'nightTicket', {
-    goal: '安静时段别提', brief: '安静时段', callId: 'c-night-2', at: QUIET - 60_000,
+    goal: '安静时段也递', brief: '安静时段', callId: 'c-night-2', at: QUIET - 60_000,
   });
 
   await quietRig.round.retryPending(QUIET);
 
-  assert.equal(quietSent.length, 0, '安静时段还是不提');
-  assert.equal(quietRig.state.pendingNightTicketQueue.length, 1, '留在队列里等天亮');
+  assert.equal(quietSent.length, 1, '安静时段也当拍递，不再等到天亮');
+  assert.equal(quietRig.state.pendingNightTicketQueue.length, 0, '递出去就出队');
+  assert.ok(quietRig.logs.some((line) => line.startsWith('night_do_sent:c-night-2')));
+});
+
+test('夜间 do：入队当拍就把开票申请递出去', async () => {
+  const QUIET = Date.parse('2026-11-16T23:50:00+08:00');
+  const sent = [];
+  const rig = makeRig({
+    cfg: { dryRun: false },
+    noProbe: true,
+    ctx: { agents: { get: () => liveAgent(sent) } },
+  });
+  rig.state.targetSession = 'c2c:test';
+
+  const result = await rig.round.queueNightTicket(
+    { goal: '夜里的活 /tmp/n.md', brief: '夜里入队' },
+    QUIET,
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(sent.length, 1, '入队当拍就 followup，不等早上');
+  assert.equal(rig.state.pendingNightTicketQueue.length, 0, '递出去就出队');
+  assert.ok(rig.logs.some((line) => line.startsWith('night_do_sent:')), '要有 night_do_sent 日志');
+});
+
+test('夜间 drain：主会话不在活表就留队，回活表后下一拍再递', async () => {
+  const DAY = Date.parse('2026-11-16T10:30:00+08:00');
+  const kept = makeRig({
+    cfg: { dryRun: false },
+    noProbe: true,
+    ctx: { agents: { get: () => undefined } },
+  });
+  kept.state.targetSession = 'c2c:test';
+  enqueuePending(kept.state, 'nightTicket', {
+    goal: '等主会话回来', brief: '等回来', callId: 'c-night-3', at: DAY - 60_000,
+  });
+
+  await kept.round.retryPending(DAY);
+
+  assert.equal(kept.state.pendingNightTicketQueue.length, 1, '主会话不在就原样留着');
+  assert.ok(kept.logs.some((line) => line.startsWith('night_do_wait:主会话未就绪')), '白天等不到要留痕');
+
+  const sent = [];
+  const back = makeRig({
+    cfg: { dryRun: false },
+    noProbe: true,
+    ctx: { agents: { get: () => liveAgent(sent) } },
+  });
+  back.state.targetSession = 'c2c:test';
+  enqueuePending(back.state, 'nightTicket', kept.state.pendingNightTicketQueue[0]);
+
+  await back.round.retryPending(DAY + 60_000);
+
+  assert.equal(sent.length, 1, '主会话回来后下一拍就递');
+  assert.equal(back.state.pendingNightTicketQueue.length, 0, '递出去才出队');
 });
 
 test('ask：学到的目标会话 scope 认不出也照发，私聊限制不挡已批的投递', async () => {
