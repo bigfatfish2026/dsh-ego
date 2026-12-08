@@ -151,9 +151,9 @@
           #   off     老行为：没拿到本拍 readPaths 就不判这一条；
           #   missing 没拿到 readPaths（引擎漏传 / 重放老记录）判「证据不足」，不当合格放行；
           #   strict  连 step1.read 认不出文件路径（只写 memory_recall 那种）也判证据不足。
-          # 默认值由 lib/config.js:149 的 zod default('missing') 兜底（DEFAULTS:411 同值），这里不写就吃默认。
+          # 默认值由 lib/config.js:149 的 zod default('missing') 兜底（DEFAULTS:419 同值），这里不写就吃默认。
           # 现状：read / glob / grep 已默认进 allow（本文件 :122-124，代码侧 lib/config.js:32-44），凭记忆检索不再是工具面的锅：
-          # strict 下这类提议由 lib/gate.js:1228 判证据不足打回，missing 只在 :1231 记 unsupported 放行；建议开 strict（工具面已够），回退就删掉示例行。
+          # strict 下这类提议由 lib/gate.js:1252 判证据不足打回，missing 只在 :1255 记 unsupported 放行；建议开 strict（工具面已够），回退就删掉示例行。
           # readEvidence: strict
           # 素材池：写进提示词的思考方向，开源版默认这 9 条通用方向（最后一条是优化插件自己），
           # 外加两条：第 10 条「取已定方案并落地」（solution，需要 dsh-backlog 里有「已定方案」条目才会出候选），
