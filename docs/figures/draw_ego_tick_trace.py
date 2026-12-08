@@ -7,12 +7,13 @@
   02 提议器 × 裁决器迭代 —— v1/v2/v3 三轮 plan，每轮被 gate 打回后转 arbiter 复核
   03 执行器     —— 排队问话、维护者回应、手工开票、备份校验删除、状态收尾
 
-数据从哪来：**不读日志**。全部文案在 examples/tick.json 里，脱敏后的一份真实样本
-（真票号保留，会话 id 与人称换占位）。要画成假数据或别的一拍，照那份 JSON 的
+数据从哪来：**不读日志**。文案全在 --data 指定的 JSON 里，必须显式传参。
+仓库不再带样例快照（那份是真实 tick，带真票号，已移出 public 仓）；
+本机留底在 ~/fatfish/backups/ego-tick-json-20261208/tick.json，要画别的一拍照它的
 结构改一份，用 --data 指过去就行。
 
 跑法：
-    python3 docs/figures/draw_ego_tick_trace.py --out docs/img --scale 0.6
+    python3 docs/figures/draw_ego_tick_trace.py --data ~/fatfish/backups/ego-tick-json-20261208/tick.json --out docs/img --scale 0.6
     python3 docs/figures/draw_ego_tick_trace.py --data /tmp/my-tick.json --out /tmp/fig
 
 产物（默认写在 --out 里，名字由 BASE 决定）：
@@ -21,12 +22,12 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import cairosvg
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_DATA = HERE / "examples" / "tick.json"
 
 W, H = 2600, 2680
 
@@ -166,14 +167,22 @@ def parse_args(argv=None):
     ap.add_argument("--out", default=str(HERE), help="产物目录，默认脚本所在目录")
     ap.add_argument("--scale", type=float, default=2.0,
                     help="PNG 相对画布的缩放倍数，默认 2（宽 5200）；README 用 0.6（宽 1560）")
-    ap.add_argument("--data", default=str(DEFAULT_DATA),
-                    help="这一拍的文案数据（默认 examples/tick.json）")
+    ap.add_argument("--data",
+                    help="这一拍的文案数据 JSON（必填；结构见脚本头部注释）")
     return ap.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
-    data = json.loads(Path(args.data).expanduser().read_text(encoding="utf-8"))
+    if not args.data:
+        print("缺少 --data：请显式指定这一拍的文案 JSON（结构见脚本头部注释），"
+              "例如 --data /tmp/my-tick.json", file=sys.stderr)
+        raise SystemExit(2)
+    data_path = Path(args.data).expanduser()
+    if not data_path.is_file():
+        print(f"--data 指向的文件不存在：{data_path}", file=sys.stderr)
+        raise SystemExit(2)
+    data = json.loads(data_path.read_text(encoding="utf-8"))
     out = Path(args.out).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
     base = out / "ego-tick-trace"
