@@ -136,7 +136,23 @@ test('GA2：object.kind 与 pick 那一格对不上就拒；steps 不在矩阵�
     pairs: PAIR_SET,
   });
   assert.deepEqual([...new Set(gAs(badStep.downgrade))], ['GA2']);
-  assert.match(badStep.downgrade.find((one) => one.ga === 'GA2').why, /P8×config.*不在配对矩阵里/);
+  const badWhy = badStep.downgrade.find((one) => one.ga === 'GA2').why;
+  assert.match(badWhy, /P8×config.*不在配对矩阵里/);
+  // 拒绝语尾部要带该原语在 PAIR_SET 里允许的对象类（矩阵由 grid 的 PAIR_CONSTRAINTS 派生，不另造表）
+  assert.equal(
+    badWhy,
+    'plan.steps 里的「P8×config」不在配对矩阵里（external-research 不碰 config；配对矩阵里 external-research 只碰 external-doc、external-repo）',
+  );
+
+  // 矩阵为空时反查不到清单，文案要给一句兜底，不许拼出「只碰 」这种残句
+  const emptyPairs = checkStage2Plan(plan({ plan: { steps: ['P2×files'], files: [], estLines: 0 } }), {
+    candidates: [candidate()],
+    pairs: new Set(),
+  });
+  assert.equal(
+    emptyPairs.downgrade.find((one) => one.ga === 'GA2').why,
+    'plan.steps 里的「P2×files」不在配对矩阵里（edit-file 不碰 files；配对矩阵里 edit-file 的格子是空的）',
+  );
 
   const goodStep = checkStage2Plan(plan({ pick: 'C02', plan: { steps: ['P1×files', 'P2×files'], files: ['lib/gate.js'], estLines: 0 } }), {
     candidates: [candidate({ id: 'C02', primitive: 'edit-file', primitiveKey: 'editFile', objectKind: 'files' })],

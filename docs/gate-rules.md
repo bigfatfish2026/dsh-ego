@@ -72,8 +72,10 @@ pick=${plan.pick} 不是这一拍的候选，候选只有 ${known}
 ```text
 pick 的${which}是 ${mainObjectKind} 类（${candidate.id}），方案 object.kind 却写成 ${objectKind}，对不上
 plan.steps 里的「${step}」认不出是哪个原语×对象（写法例：P2×files）
-plan.steps 里的「${step}」不在配对矩阵里（${parsed.primitive} 不碰 ${parsed.objectKind}）
+plan.steps 里的「${step}」不在配对矩阵里（${parsed.primitive} 不碰 ${parsed.objectKind}；配对矩阵里 ${parsed.primitive} ${allowedText}）
 ```
+
+`allowedText` 是该原语在 `PAIR_SET` 里允许的对象类清单（`只碰 external-doc、external-repo` 这种写法）；矩阵里这个原语一个格子都没有时是 `的格子是空的`。清单从 `context.pairs` 按 `原语|` 前缀反查，矩阵仍只有 grid.js 的 `PAIR_CONSTRAINTS` 一个来源，gate 不另抄表、也不 import grid（模块环）。
 
 **处置与重写**：downgrade，code=`GA2`，原判 `silent`。进重写，用满落 `silent`。
 
