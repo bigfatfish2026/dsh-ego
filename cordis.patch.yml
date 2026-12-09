@@ -167,7 +167,7 @@
               motivation: backlog
             - text: 挑一个本地仓库翻翻，看有没有明显的 bug、跑不过的测试、过期的 TODO
               motivation: hygiene
-            - text: 本地仓库和远端是不是同步（有没有该推的提交、该拉的提交）：直接读 ~/fatfish/plugins/dsh-ego/.git 下两个 ref 文件比 sha 定方向，别扫目录猜——.git/refs/heads/main 是本地分支尖端，.git/refs/remotes/origin/main 是上次拉到的远端尖端，两串不同就再读 .git/logs/refs/heads/main 数条数定方向——它只记 main 尖端每次被更新的前后两个 sha，不受 checkout 和别的分支干扰，拿远端那串在里头找位置，就能数出本地领先（该推）还是落后（该拉）几条提交；本地 main 的 reflog 里找不到远端那串 sha，就是远端有新提交、该拉，别当成没方向
+            - text: 本地仓库和远端是不是同步（有没有该推的提交、该拉的提交）：直接读 ~/fatfish/plugins/dsh-ego/.git 下两个 ref 文件比 sha 定方向，别扫目录猜——.git/refs/heads/main 是本地分支尖端，.git/refs/remotes/origin/main 是上次拉到的远端尖端，两串不同就再读 .git/logs/refs/heads/main 数条数定方向——它只记 main 尖端每次被更新的前后两个 sha，不受 checkout 和别的分支干扰，拿远端那串在里头找位置，就能数出本地领先（该推）还是落后（该拉）几条提交；本地 main 的 reflog 里找不到远端那串 sha，就是远端有新提交、该拉，别当成没方向；但 .git/refs/remotes/origin/main 是 fetch 时才更新的 remote-tracking 分支，.git/refs/heads/main 跟它相等只说明「上次 fetch 时一致」，判不出远端现在有没有新提交，别拿相等就断「已同步」——要判远端得先 git fetch 再比，或者直接 ls-remote
               motivation: sync
             - text: yaml / 配置里有没有已经没人用的项、重复的段、注释掉的死配置
               motivation: hygiene
