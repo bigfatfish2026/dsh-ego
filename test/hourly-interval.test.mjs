@@ -72,6 +72,20 @@ test('wakeAtForTick：10 分钟档按周期起点 + 0~delayMax 随机，过期�
   assert.equal(stale.at, at('2026-11-14T20:10:00+08:00'), '按当前周期起点重排');
 });
 
+test('wakeAtForTick：delayMaxMinutes 大于周期时随机上限夹到周期 - 1 分钟', () => {
+  const fired = at('2026-11-14T20:10:00+08:00');
+  const plan = wakeAtForTick({
+    firedAt: fired,
+    nowMs: fired,
+    delayMaxMinutes: 30,
+    periodMinutes: 10,
+    random: () => 1,
+  });
+  assert.equal(plan.stale, false);
+  assert.equal(plan.at, fired + 9 * MIN, '随机拉满也只到周期起点 + 周期 - 1 分钟');
+  assert.ok(plan.at < periodStartMs(fired, 10) + periodMsFor(10), '不跨出本周期（否则下一拍 tick 判 stale 白丢一拍）');
+});
+
 test('nextRunAt 排期：60 档与 nextHourTick 完全等价，10 档落在 10 分钟边界', () => {
   const now = new Date(at('2026-11-14T20:07:00+08:00'));
   assert.equal(nextPeriodTick(now, 60).getTime(), nextHourTick(now).getTime());
