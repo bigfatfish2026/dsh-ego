@@ -436,7 +436,7 @@ test('GA7：命中原语模板就过；空话、太短、模板不匹配都降�
 
 /* ── GA8：自指方案要有 P8 产出与本仓行号 ───────────────────────────── */
 
-test('GA8：自指方案两样都有就过；缺 URL 或缺本仓行号都降级；非自指不受限', () => {
+test('GA8：自指方案两样都有就过；缺 URL、URL 与时间分处两条、或缺本仓行号都降级；非自指不受限', () => {
   const selfPlan = plan({
     idea: 'dsh-ego 的 lib/gate.js 在 36 行有个重复分支，按上游文档整理掉',
     why: '上游 2026 年那版把 gate 拆成两半了',
@@ -454,6 +454,17 @@ test('GA8：自指方案两样都有就过；缺 URL 或缺本仓行号都降级
   }), { candidates: [candidate()] });
   assert.deepEqual(gAs(noUrl.downgrade), ['GA8']);
   assert.match(noUrl.downgrade[0].why, /没有一条外部资料/);
+
+  // 旧判定是两次独立 some：A 条带 URL、B 条带时间也算齐备。收紧后必须同一条同时带两样。
+  const split = checkStage2Plan(plan({
+    idea: 'dsh-ego 的 lib/gate.js 在 36 行有个重复分支',
+    evidence: [
+      { claim: '上游文档说 gate 拆两半 https://example.com/gate.md', source: 'web_fetch', value: '36', at: '' },
+      { claim: '重复分支在第 36 行', source: 'read', value: '36', at: '2026-11-10T05:28:00Z' },
+    ],
+  }), { candidates: [candidate()] });
+  assert.deepEqual(gAs(split.downgrade), ['GA8']);
+  assert.match(split.downgrade[0].why, /没有一条外部资料/);
 
   const noRepoLine = checkStage2Plan(plan({
     idea: 'dsh-ego 的服务该重启一下',
