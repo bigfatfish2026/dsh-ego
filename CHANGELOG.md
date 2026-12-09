@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- 插件模板 `cordis.patch.yml` 的 `proposer.readEvidence` 从注释示例改成生效的 `strict`（与线上口径
+  一致）：只凭 `memory_recall` 的提议认不出可核路径，按「证据不足」打回（`lib/gate.js:1252`）；
+  代码侧默认仍是 `missing`（`lib/config.js:149`），新装的人照模板走就是 `strict`。
+
 ## [1.2.0] - 2026-12-08
 
 ### Added

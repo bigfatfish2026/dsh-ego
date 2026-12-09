@@ -147,14 +147,16 @@
           # 60 = 同一条素材锁 1 小时；单位是分钟不是小时。
           # materialCooldownMinutes: 60
           # selfCooldownMinutes: 60
-          # GA15 读盘证据口径：off / missing（默认）/ strict。
+          # GA15 读盘证据口径：off / missing / strict；模板显式选 strict。
           #   off     老行为：没拿到本拍 readPaths 就不判这一条；
           #   missing 没拿到 readPaths（引擎漏传 / 重放老记录）判「证据不足」，不当合格放行；
           #   strict  连 step1.read 认不出文件路径（只写 memory_recall 那种）也判证据不足。
-          # 默认值由 lib/config.js:149 的 zod default('missing') 兜底（DEFAULTS:419 同值），这里不写就吃默认。
-          # 现状：read / glob / grep 已默认进 allow（本文件 :122-124，代码侧 lib/config.js:32-44），凭记忆检索不再是工具面的锅：
-          # strict 下这类提议由 lib/gate.js:1252 判证据不足打回，missing 只在 :1255 记 unsupported 放行；建议开 strict（工具面已够），回退就删掉示例行。
-          # readEvidence: strict
+          # 代码侧默认仍是 missing（lib/config.js:149 的 zod default / DEFAULTS:419 同值）；模板显式写 strict，
+          # 新装的人照模板走就是线上口径。回退就把下面这行删掉（掉回 missing）。
+          # 为什么选 strict：只凭 memory_recall 的提议不算读过——read / glob / grep 已默认进 allow
+          # （本文件 :122-124，代码侧 lib/config.js:32-44），这种提议由 lib/gate.js:1252 判证据不足打回；
+          # missing 只在 :1255 记 unsupported 就放行，等于看出来也不吭声。
+          readEvidence: strict
           # 素材池：写进提示词的思考方向，开源版默认这 9 条通用方向（最后一条是优化插件自己），
           # 外加两条：第 10 条「取已定方案并落地」（solution，需要 dsh-backlog 里有「已定方案」条目才会出候选），
           # 第 11 条「核对定时任务名单」（hygiene，按 timer-aliases.conf / timer-groups.conf 逐个对）。
