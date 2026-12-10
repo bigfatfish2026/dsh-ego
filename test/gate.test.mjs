@@ -204,6 +204,14 @@ test('裁决失败分支：非 JSON、JSON 没闭合、action 非法、do 缺 go
   const badAction = gate.checkDecision('{"action":"maybe","reason":"拿不准"}');
   assert.ok(badAction.problems[0].includes('action 非法'));
 
+  // 模型把内层对象整段贴回来：最外层没有 action 键，要报「抠错了层」，别混进「action 非法」
+  const innerObject = gate.checkDecision('{"decision":{"action":"ask","text":"删 55 条吗？"}}');
+  assert.deepEqual(innerObject.problems, ['回复里没有 action 字段，像是抠到了内层对象']);
+
+  // 键在但值不是字符串是另一种毛病：报类型，不报「非法」
+  const wrongType = gate.checkDecision('{"action":123,"reason":"x"}');
+  assert.ok(wrongType.problems[0].includes('action 类型不对'));
+
   const noGoal = gate.checkDecision('{"action":"do","ticket":{"goal":"","brief":"清备份"},"reason":"x"}');
   assert.deepEqual(noGoal.problems, ['action=do 但 ticket.goal 是空的']);
 
