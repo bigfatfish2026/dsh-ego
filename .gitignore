@@ -11,6 +11,9 @@ node_modules/
 *.bak
 *.bak-*
 *.bak2
+*.sqlite*
+dist/
+state/
 logs/
 coverage/
 .dsh-ego/

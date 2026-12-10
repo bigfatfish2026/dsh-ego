@@ -21,10 +21,10 @@ import { createRoundEngine } from '../lib/engines/round.js';
 const OLD = 'session-1bfd40ed-1111-4222-8333-444455556666';
 const NEW = 'session-39d11583-3091-40d9-9cb0-c7ba7f13b4dd';
 const SBI = 'session-84e46986-ea11-497d-a78d-c1ce46f5e533';
-const OWNER = '64532D871A10E466D163FD001524AD83';
+const OWNER = '0000AAAA1111BBBB2222CCCC3333DDDD';
 const MAIN_KEY = `qqbot:1905918172:c2c:${OWNER}`;
 // sbi-live 的私聊会话：同样是 c2c，但 key 的末段不是用户 openid
-const SBI_KEY = 'sbi-live:9000:c2c:room-BD816D36C5D621AB29FFB148BC33A175';
+const SBI_KEY = 'sbi-live:9000:c2c:room-0000AAAA1111BBBB2222CCCC3333DDDD';
 // 同一个用户 openid、不同 appId 的 c2c：光看末段分不出哪条是主会话
 const OTHER_KEY = `qqbot:1905918173:c2c:${OWNER}`;
 
