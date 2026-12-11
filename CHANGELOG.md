@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- 夜票号自动回填：新增 `lib/ticket-backfill.js`，按「入队 `at` → 票 `createdAt`」8 分钟窗回读
+  票台，窗口内唯一且未被别的夜条目占用才写回 `nightTickets[].ticketId`；0 命中 / 多命中都留空
+  并打 `night_backfill:miss`。`lib/engines/round.js` 在每拍 `tick()` 开头和 drain 成功后各扫一次，
+  命中复用 `nightPool.attachTicket` 补工单；`lib/index.js` 注入与票台探针同源的读数（服务优先，
+  退只读 sqlite）。新台账条目记 `createdAt`（取队列入队时刻）当窗口锚点。
+  历史 42 条空票号一次性补账：唯一命中 32 条，其余 10 条（多命中 9、0 命中 1）留空。
+
 ### Changed
 
 - state 保存改成锁内 read-modify-write：`lib/state.js` 新增 `createStateStore`，`save()` 先拿
