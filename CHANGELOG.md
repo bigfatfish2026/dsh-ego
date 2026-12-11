@@ -4,6 +4,15 @@
 
 ### Changed
 
+- state 保存改成锁内 read-modify-write：`lib/state.js` 新增 `createStateStore`，`save()` 先拿
+  `<state>.lock`（O_EXCL；等锁 2 秒，锁文件 10 秒没动才当持有者崩了），再比盘上 mtime 与内存
+  基线，不一致就重读盘做字段级三方合并——`nightJournal` / `nightTickets` / `ticketRequests` /
+  两个 pending 队列按 key 合，`materialCooldowns` 按键合，其余字段只写自己改过的；落盘带
+  `ownerPid`（最后写盘的 pid）与 `version`。多实例与热重载不再整文件互相覆盖。
+  `lib/index.js` 的 setup 读盘与 `save()` 改走这个 store，各引擎的 `save` 调用点不变。
+- 夜间计数自检：`lib/night.js` 新增 `countNightAsks`（按 `nightKeyOf` 数当夜 ask /
+  ask-duplicate），`lib/engines/round.js` 的 `rollNightCounters` 每夜对账，
+  `nightAskCount` 与 journal 当夜条数不符时打 `night_counter_mismatch｜…` 并按 journal 修正。
 - 插件模板 `cordis.patch.yml` 的 `proposer.readEvidence` 从注释示例改成生效的 `strict`（与线上口径
   一致）：只凭 `memory_recall` 的提议认不出可核路径，按「证据不足」打回（`lib/gate.js:1252`）；
   代码侧默认仍是 `missing`（`lib/config.js:149`），新装的人照模板走就是 `strict`。

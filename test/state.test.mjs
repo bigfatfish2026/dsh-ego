@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  STATE_VERSION,
+  createStateStore,
   defaultState,
   isExpired,
   prunePending,
@@ -186,6 +188,159 @@ test('materialCooldowns：老 state 没有这一栏给空账，坏值不炸，�
     state.materialCooldowns = { abcd1234: T0 };
     assert.equal(writeState(file, state), true);
     assert.deepEqual(readState(file).materialCooldowns, { abcd1234: T0 }, '往返不掉');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** 把文件 mtime 往前推 1 秒：模拟「另一个进程在上次读盘之后又写过」 */
+function bumpMtime(file) {
+  const next = new Date(Date.now() + 1000);
+  fs.utimesSync(file, next, next);
+}
+
+test('两个进程交替写：后写的先合并盘上改动，不互相盖', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ego-store-'));
+  const file = path.join(dir, 'state.json');
+  try {
+    const a = createStateStore(file, { pid: 1001 });
+    const b = createStateStore(file, { pid: 1002 });
+
+    a.state.nextRunAt = 111;
+    assert.equal(a.save().ok, true);
+    assert.equal(a.save().merged, false, '第一次写盘上没有别人的改动');
+
+    bumpMtime(file);
+    b.state.failStreak = 7;
+    const savedByB = b.save();
+    assert.equal(savedByB.ok, true);
+    assert.equal(savedByB.merged, true, 'B 的内存基线过期，必须先读盘合并');
+
+    bumpMtime(file);
+    a.state.busySkips = 3;
+    assert.equal(a.save().ok, true);
+
+    const disk = readState(file);
+    assert.equal(disk.nextRunAt, 111, 'A 早先写的字段没被盖');
+    assert.equal(disk.failStreak, 7, 'B 写的字段没被 A 的旧内存态盖回默认值');
+    assert.equal(disk.busySkips, 3);
+    assert.equal(disk.ownerPid, 1001, 'ownerPid 是最後一个写盘的进程');
+    assert.equal(disk.version, STATE_VERSION, 'version 跟着写盘走');
+    assert.equal(fs.existsSync(`${file}.lock`), false, '锁用完要删掉');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('同进程热重载：旧实例的下一拍不会把新实例写下的字段盖掉', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ego-reload-'));
+  const file = path.join(dir, 'state.json');
+  try {
+    const oldInst = createStateStore(file);
+    const newInst = createStateStore(file);
+
+    oldInst.state.lastAction = 'ask';
+    oldInst.save();
+    bumpMtime(file);
+    newInst.state.lastReason = '新实例写的理由';
+    newInst.state.ticketSeq = 9;
+    newInst.save();
+    bumpMtime(file);
+
+    oldInst.state.nextRunAt = 222;
+    oldInst.save();
+
+    const disk = readState(file);
+    assert.equal(disk.nextRunAt, 222, '旧实例自己改的字段照写');
+    assert.equal(disk.lastReason, '新实例写的理由', '新实例写的字段没被旧内存态盖回去');
+    assert.equal(disk.ticketSeq, 9);
+    assert.equal(disk.lastAction, 'ask', '旧实例更早写的字段也还在');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('夜间账本按 key 合并：一边销账、一边新增、一边补票号都不丢', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ego-store-night-'));
+  const file = path.join(dir, 'state.json');
+  try {
+    const a = createStateStore(file, { pid: 1001 });
+    const b = createStateStore(file, { pid: 1002 });
+    const e1 = { kind: 'do', callId: 'proactive-1', title: '一', at: 1 };
+    const e2 = { kind: 'do', callId: 'proactive-2', title: '二', at: 2 };
+    const e3 = { kind: 'do', callId: 'proactive-3', title: '三', at: 3 };
+
+    a.state.nightJournal = [e1, e2];
+    a.state.nightTickets = [{ callId: 'proactive-1', goal: 'g', brief: 'b', ticketId: '', at: 1 }];
+    a.save();
+    bumpMtime(file);
+
+    b.state.nightJournal = [e1, e2, e3];
+    b.save();
+    bumpMtime(file);
+
+    a.state.nightJournal = [e1];
+    a.state.nightTickets = [{ callId: 'proactive-1', goal: 'g', brief: 'b', ticketId: 't-abc', at: 1 }];
+    a.save();
+
+    const disk = readState(file);
+    assert.deepEqual(disk.nightJournal.map((one) => one.callId), ['proactive-1', 'proactive-3'], 'A 销掉的 2 没回来，B 新增的 3 还在');
+    assert.equal(disk.nightTickets.length, 1);
+    assert.equal(disk.nightTickets[0].ticketId, 't-abc', 'A 补的票号落盘');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('素材冷却账按 key 合并：删掉的删、改过的更新、别进程新增的留着', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ego-store-mat-'));
+  const file = path.join(dir, 'state.json');
+  try {
+    fs.writeFileSync(file, JSON.stringify({ ...defaultState(), materialCooldowns: { a: 1, b: 2 } }), 'utf8');
+    const mine = createStateStore(file, { pid: 1001 });
+    const other = createStateStore(file, { pid: 1002 });
+
+    other.state.materialCooldowns = { a: 1, b: 2, c: 3 };
+    other.save();
+    bumpMtime(file);
+
+    mine.state.materialCooldowns = { a: 1, b: 9 };
+    mine.save();
+
+    const disk = readState(file);
+    assert.deepEqual(disk.materialCooldowns, { a: 1, b: 9, c: 3 }, 'a 不动、b 按内存更新、c 是别进程新加的');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('盘上 state 坏了也能写：按默认值兜底，不崩', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ego-store-bad-'));
+  const file = path.join(dir, 'state.json');
+  try {
+    fs.writeFileSync(file, '{坏掉的 json', 'utf8');
+    const store = createStateStore(file, { pid: 1001 });
+    store.state.failStreak = 2;
+    assert.equal(store.save().ok, true);
+    const disk = readState(file);
+    assert.equal(disk.failStreak, 2);
+    assert.equal(disk.version, STATE_VERSION);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('锁被占着时 save 超时返回 ok:false，不抛也不整文件盖', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ego-store-lock-'));
+  const file = path.join(dir, 'state.json');
+  try {
+    const store = createStateStore(file, { pid: 1001, lockTimeoutMs: 30 });
+    fs.writeFileSync(`${file}.lock`, 'held', 'utf8');
+    store.state.failStreak = 1;
+    const result = store.save();
+    assert.equal(result.ok, false);
+    assert.match(result.error, /锁等待超时/);
+    assert.equal(fs.existsSync(file), false, '拿不到锁就不写');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

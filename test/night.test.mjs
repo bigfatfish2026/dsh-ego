@@ -25,6 +25,7 @@ import {
   buildAskRow,
   buildDigestText,
   canDrainNight,
+  countNightAsks,
   createNightPool,
   limitReached,
   nightKeyOf,
@@ -470,4 +471,43 @@ test('夜间 ask 走注入的假存储，不碰真工单池库', async () => {
   const again = await round.nightAsk('这条只该进假池子', 6000, { idea: '点子', why: '理由', reason: '裁决' });
   assert.equal(again.duplicate, true);
   assert.equal(store.items.length, 1, '不是 2 条');
+});
+
+test('countNightAsks：只数当夜 ask/ask-duplicate，跨午夜归前一夜，跳过/失败不算', () => {
+  const night = { quietStart: 23.66, quietEnd: 8 };
+  const entries = [
+    { kind: 'ask', hash: 'h1', at: at(2026, 12, 10, 23, 50).getTime() },
+    { kind: 'ask-duplicate', hash: 'h2', at: at(2026, 12, 11, 2, 0).getTime() },
+    { kind: 'ask-skipped', at: at(2026, 12, 11, 3, 0).getTime() },
+    { kind: 'ask-failed', at: at(2026, 12, 11, 3, 30).getTime() },
+    { kind: 'ask', hash: 'h3', at: at(2026, 12, 9, 23, 50).getTime() },
+    { kind: 'do', callId: 'c1', at: at(2026, 12, 11, 4, 0).getTime() },
+    { kind: 'ask', hash: 'h4', at: at(2026, 12, 11, 9, 0).getTime() },
+  ];
+  assert.equal(countNightAsks(entries, '2026-12-10', night), 2, '12-10 23:50 与 12-11 02:00 都算 12-10 夜');
+  assert.equal(countNightAsks(entries, '2026-12-09', night), 1);
+  assert.equal(countNightAsks(entries, '2026-12-11', night), 1, '白天 9 点那条归 12-11，不算夜里');
+  assert.equal(countNightAsks([], '2026-12-10', night), 0);
+  assert.equal(countNightAsks([{ kind: 'ask', at: 'x' }], '2026-12-10', night), 0, '坏 at 不计数');
+  assert.equal(countNightAsks(entries, '', night), 0, '没有账期就返回 0');
+});
+
+test('夜间计数对账：journal 当夜 ask 数与 nightAskCount 不符时按 journal 修正并留警告', () => {
+  const { round, state, logs } = makeNightRig();
+  state.nightFor = '2026-12-10';
+  state.nightAskCount = 0;
+  state.nightJournal = [
+    { kind: 'ask', hash: 'h1', title: 'a', at: at(2026, 12, 10, 23, 50).getTime() },
+    { kind: 'ask-duplicate', hash: 'h2', title: 'b', at: at(2026, 12, 11, 2, 0).getTime() },
+    { kind: 'ask-skipped', title: 'c', at: at(2026, 12, 11, 3, 0).getTime() },
+    { kind: 'ask', hash: 'h3', title: 'd', at: at(2026, 12, 9, 23, 50).getTime() },
+  ];
+  round.rollNightCounters(at(2026, 12, 11, 4, 0).getTime());
+  assert.equal(state.nightAskCount, 2, '按 12-10 夜的 journal 条目修正（不含 skipped、不含前一夜）');
+  const warned = logs.filter((line) => line.startsWith('night_counter_mismatch｜'));
+  assert.equal(warned.length, 1, '修正只留一行警告');
+  assert.match(warned[0], /journal 当夜 ask=2/);
+
+  round.rollNightCounters(at(2026, 12, 11, 5, 0).getTime());
+  assert.equal(logs.filter((line) => line.startsWith('night_counter_mismatch｜')).length, 1, '账对上了就不再报');
 });
