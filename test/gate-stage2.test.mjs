@@ -1198,6 +1198,76 @@ test('GA17：素材有文件锚点时，把锚点和第一步落点一起交给 
   assert.equal(missed.downgrade.some((one) => one.ga === 'GA17'), false);
 });
 
+/* ── GA22：收方案的文件能不能删 ────────────────────────────────────── */
+
+/** close-plan 那一格的候选：读 inspect×plan → 动 close-plan×plan */
+const closeCandidate = (over = {}) => candidate({
+  primitive: 'close-plan',
+  objectKind: 'plan',
+  read: cell('inspect', 'plan'),
+  action: cell('close-plan', 'plan'),
+  defaults: { impact: 'irreversible', reversibility: 'manual' },
+  ...over,
+});
+
+/** 一份合规的收方案方案：plan.files 全是 plans/ 下的文档，P10 排在读之后 */
+const closePlanDoc = (files = ['plans/backlog-bl-aaaa1111-bbbb.md']) => plan({
+  pick: 'C01',
+  step1: { read: '扫了 plans/ 下那几份方案，正文没有下一步', verdict: 'continue', abortIf: '票号没完成就 abort' },
+  step2: { change: `收掉 ${files.join('、')}：备份副本 md5 核对后删原件`, files, estLines: 0, undo: `cp ~/fatfish/backups/plans-done/20261212/${files[0]?.split('/').pop() ?? 'x.md'} ~/fatfish/plans/` },
+  object: { kind: 'plan', value: files[0] ?? '', anchor: `${files[0] ?? 'plans/x.md'}:1` },
+  plan: { steps: ['P1×plan', 'P10×plan'], files, estLines: 0 },
+  intent: {
+    impact: { paths: files, services: [], remotes: [] },
+    reversibility: 'manual',
+    dryRun: { ok: true, detail: '只读扫描 plans/' },
+    undo: { kind: 'file', ref: '', howto: `cp ~/fatfish/backups/plans-done/20261212/${files[0]?.split('/').pop() ?? 'x.md'} ~/fatfish/plans/` },
+  },
+  justify: { gain: '清掉 1 份做完的方案，plans/ 少一份', surface: '新增收方案这条动作原语', fallback: '从 plans-done 备份拷回，再删掉补的状态行' },
+});
+
+test('GA22：收方案没注入 isClosablePlan / 有一条收不了 → 拒（不可逆，核不了就不删）', async () => {
+  const bare = await createGate().checkPlan(closePlanDoc(), { candidates: [closeCandidate()] });
+  assert.equal(bare.ok, false);
+  assert.ok(gAs(bare.reject).includes('GA22'));
+  assert.match(bare.reject.find((one) => one.ga === 'GA22').why, /核不了.*先不删/);
+
+  const blocked = await createGate({
+    deps: stubDeps({ isClosablePlan: async () => ({ status: 'invalid', reason: '引用票号还没完成：bl-aaaa1111-bbbb（工单池 待办）' }) }),
+  }).checkPlan(closePlanDoc(), { candidates: [closeCandidate()] });
+  assert.equal(blocked.ok, false);
+  assert.ok(gAs(blocked.reject).includes('GA22'));
+  assert.match(blocked.reject.find((one) => one.ga === 'GA22').why, /工单池 待办/);
+  // GA22 是 reject，不进重写循环
+  assert.equal(blocked.downgrade.some((one) => one.ga === 'GA22'), false);
+
+  const outside = await createGate({
+    deps: stubDeps({ isClosablePlan: async () => ({ status: 'denied', reason: '不在 /home/julia/fatfish/plans 下' }) }),
+  }).checkPlan(closePlanDoc(), { candidates: [closeCandidate()] });
+  assert.equal(outside.ok, false);
+  assert.match(outside.reject.find((one) => one.ga === 'GA22').why, /不在 .*plans 下/);
+});
+
+test('GA22：每个文件都注入成 ok 才放行；plan.files 空也要拒', async () => {
+  const calls = [];
+  const gate = createGate({
+    deps: stubDeps({
+      isClosablePlan: async ({ file }) => {
+        calls.push(file);
+        return { status: 'ok', file, reason: '' };
+      },
+    }),
+  });
+  const files = ['plans/backlog-bl-aaaa1111-bbbb.md', 'plans/backlog-t-cccc2222-dddd.md'];
+  const ok = await gate.checkPlan(closePlanDoc(files), { candidates: [closeCandidate()] });
+  assert.equal(ok.ok, true, JSON.stringify(ok.reject));
+  assert.deepEqual(calls, files, 'plan.files 逐个核，不抽样');
+
+  const empty = await gate.checkPlan(closePlanDoc([]), { candidates: [closeCandidate()] });
+  assert.equal(empty.ok, false);
+  assert.match(empty.reject.find((one) => one.ga === 'GA22').why, /plan\.files/);
+});
+
 /* ── 结构与接线 ────────────────────────────────────────────────────── */
 
 test('gate 不 import fs/path/os：读盘那半只从 deps 进来', () => {
@@ -1234,7 +1304,8 @@ test('index.js 的接线：deps 注入一处、gate.checkPlan 一处、ga_hits �
   assert.equal(index.includes('PLUGIN_DIR'), true, '相对路径先按插件目录解析');
   assert.equal(index.includes('REPO_ROOT'), true, '查不到再按仓库根解析');
   assert.ok(index.indexOf('gate.checkPlan(') < index.lastIndexOf('rememberCombo(candidate);'), '校验在记账之前');
-  assert.equal(index.includes('GA1~GA21'), true, '方案校验的注释跟着加到 GA21（两段式两条 + solution 三道 + 三问）');
+  assert.equal(index.includes('GA22'), true, '收方案那一道（GA22）要在接线里看得见');
+  assert.equal(index.includes('isClosablePlan: (one) => planCloser.describe(one?.file)'), true, 'GA22 的真实现从 index 注入');
   assert.equal(index.includes('outboundTargets: normalizeOutboundTargets(cfg.outboundTargets)'), true, 'GA14 白名单从配置接到 gate');
   assert.equal(index.includes('normalizeOutboundTargets'), true, 'gate.js 的归一函数要在 index 里用上，不另写一份');
 });

@@ -82,11 +82,11 @@ test('判档：small = files ≤1 且 writes ≤1', () => {
   assert.equal(changeScaleOf(rec({ plan: planOf({ files: ['/a'], writes: ['/a', '/b'] }) })), 'medium', '写面两处也不是 small');
 });
 
-test('判档：large = files ≥3 或 steps 含 delete/service/outbound', () => {
+test('判档：large = files ≥3 或 steps 含 delete/service/outbound/close-plan', () => {
   assert.equal(LARGE_MIN_FILES, 3);
-  assert.deepEqual([...LARGE_STEP_PRIMITIVES], ['delete', 'service', 'outbound']);
+  assert.deepEqual([...LARGE_STEP_PRIMITIVES], ['delete', 'service', 'outbound', 'close-plan']);
   assert.equal(changeScaleOf(rec({ plan: planOf({ files: ['/a', '/b', '/c'] }) })), 'large');
-  for (const step of ['P6×files', 'delete|files', 'delete×files', 'P6', 'P4×service', 'P7×session', 'outbound'] ) {
+  for (const step of ['P6×files', 'delete|files', 'delete×files', 'P6', 'P4×service', 'P7×session', 'outbound', 'P10×plan', 'close-plan×plan'] ) {
     assert.equal(changeScaleOf(rec({ plan: planOf({ files: ['/a'], steps: ['P1×files', step] }) })), 'large', step);
   }
   assert.equal(changeScaleOf(rec({ plan: planOf({ files: ['/a', '/b'], steps: ['P1×files', 'P2×files'] }) })), 'medium');
@@ -107,8 +107,10 @@ test('判档：能直接吃 plan 原文，也能吃空记录', () => {
   assert.equal(changeScaleOf({}), 'small');
 });
 
-test('stepPrimitiveOf：P4/P6/P7 与规则 id 都认，认不出的不乱判', () => {
+test('stepPrimitiveOf：P4/P6/P7/P10 与规则 id 都认，认不出的不乱判', () => {
   assert.equal(stepPrimitiveOf('P6×files'), 'delete');
+  assert.equal(stepPrimitiveOf('P10×plan'), 'close-plan');
+  assert.equal(stepPrimitiveOf('closePlan|plan'), 'close-plan');
   assert.equal(stepPrimitiveOf('P4|service'), 'service');
   assert.equal(stepPrimitiveOf('outbound×session'), 'outbound');
   assert.equal(stepPrimitiveOf('P2×files'), 'edit-file');

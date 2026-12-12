@@ -54,7 +54,7 @@ const ALL_OBJECTS = Object.fromEntries(
   ['files', 'config', 'service', 'memory', 'ticket', 'session', 'externalDoc', 'externalRepo', 'plan'].map((k) => [k, true]),
 );
 
-/** 线上默认开关（DEFAULTS.proposer.primitives）：service / memoryWrite / outbound 关着。 */
+/** 线上默认开关（DEFAULTS.proposer.primitives）：service / memoryWrite / outbound 关着，draft / closePlan 开着。 */
 const DEFAULT_PRIMITIVES = {
   inspect: true,
   editFile: true,
@@ -64,6 +64,8 @@ const DEFAULT_PRIMITIVES = {
   delete: true,
   outbound: false,
   externalResearch: true,
+  draft: true,
+  closePlan: true,
 };
 
 function grid(extra = {}) {
@@ -81,13 +83,13 @@ const readOf = (c) => [c.read.primitive, c.read.objectKind];
 const actionOf = (c) => (c.action ? [c.action.primitive, c.action.objectKind] : null);
 const quads = (list) => list.map((c) => [...readOf(c), ...(actionOf(c) ?? [null, null]), c.material]);
 
-test('全开时 19 对：R 段只读、A 段有副作用、id 按截断后顺序编号', () => {
+test('全开时 20 对：R 段只读、A 段有副作用、id 按截断后顺序编号', () => {
   const first = grid();
   const second = grid();
   assert.deepEqual(first, second, '同样输入两次必须一模一样');
-  // 9 个原语（8 条原有 + P9 写方案）、9 类对象（8 类原有 + plan）全开：
-  // 读格 11（inspect×9 + external-research×2）、动作格 8，素材 9 条按槽位挂满后实算 19 对
-  assert.equal(first.length, 19, '规则第五节实算：原语/对象全开 = 19 对');
+  // 10 个原语（8 条原有 + P9 写方案 + P10 收方案）、9 类对象（8 类原有 + plan）全开：
+  // 读格 11（inspect×9 + external-research×2）、动作格 9，素材 9 条按槽位挂满后实算 20 对
+  assert.equal(first.length, 20, '规则第五节实算：原语/对象全开 = 20 对');
   assert.ok(first.length <= DEFAULT_MAX_CANDIDATES, '默认上限 24 不许超');
   assert.deepEqual(
     first.map((c) => c.id),
@@ -106,15 +108,15 @@ test('全开时 19 对：R 段只读、A 段有副作用、id 按截断后顺序
   }
 });
 
-test('默认开关下 15 对，外加最多一格单段读', () => {
+test('默认开关下 17 对，外加最多一格单段读', () => {
   const list = grid({ primitives: DEFAULT_PRIMITIVES, maxCandidates: 99 });
   const pairs = list.filter((c) => c.action);
   const singles = list.filter((c) => !c.action);
-  assert.equal(pairs.length, 15, '默认开关下 15 对（新增 draft×plan 一格）');
+  assert.equal(pairs.length, 17, '默认开关下 17 对（draft×plan / close-plan×plan 各一格）');
   assert.equal(singles.length, 1, '单段读全拍最多一格');
   assert.ok(
-    pairs.every((c) => ['edit-file', 'edit-config', 'delete', 'draft'].includes(c.action.primitive)),
-    '默认只放四条动作原语（含写方案）',
+    pairs.every((c) => ['edit-file', 'edit-config', 'delete', 'draft', 'close-plan'].includes(c.action.primitive)),
+    '默认只放这五条动作原语（含写方案、收方案）',
   );
   const single = singles[0];
   assert.ok(SINGLE_READ_MOTIVATIONS.includes(single.motivation), `单段读的动机是 ${single.motivation}，只许 hygiene / status`);
@@ -259,7 +261,7 @@ test('单段读的键带箭尾：能进 recentCombos，第二拍就轮换掉', (
   // 第二拍：这一格已经记过，不再补单段；对那一半不受影响
   const second = grid({ primitives: DEFAULT_PRIMITIVES, maxCandidates: 99, recentCombos: [key] });
   assert.equal(second.filter((c) => !c.action).length, 0, '同一单段格第二拍被 recentCombos 挤掉');
-  assert.equal(second.length, 15, '默认开关下的 15 对还在');
+  assert.equal(second.length, 17, '默认开关下的 17 对还在');
 });
 
 test('素材池空返回空数组', () => {
@@ -292,10 +294,10 @@ test('一条素材最多挂两个读格，读格再各配最多两个动作格',
   assert.equal(readCells(two).size, 1, 'materialSlots=1 时只挂一个读格');
   assert.ok(two.length > 0);
   const five = grid({ materials: single, materialSlots: 5 });
-  // 额度放宽：读到 5 个读格；inspect×memory 亲和度 0 配不出动作格，其余四格出 8 对
-  // （ticket 格现在接得住 draft×plan 了）
+  // 额度放宽：读到 5 个读格；inspect×memory 亲和度 0 配不出动作格，其余四格出 9 对
+  // （ticket 格现在接得住 draft×plan 与 close-plan×plan，两格动作）
   assert.equal(readCells(five).size, 5, '额度放宽后铺到五格');
-  assert.equal(five.length, 8, '2 + 2 + 2 + 1 + 1 对');
+  assert.equal(five.length, 9, '2 + 2 + 2 + 1 + 2 对');
 });
 
 test('原语/对象开关关掉就不进候选（读格与动作格都按白名单判）', () => {
@@ -368,12 +370,13 @@ const SNAPSHOT = [
   ['inspect', 'memory', 'memory-write', 'memory', '邮箱 / 消息通知里有没有攒着没看的'],
   ['inspect', 'service', 'edit-config', 'config', '本地仓库和远端是不是同步'],
   ['inspect', 'ticket', 'draft', 'plan', '记忆里有没有新条目、有没有互相矛盾的'],
+  ['inspect', 'ticket', 'close-plan', 'plan', '记忆里有没有新条目、有没有互相矛盾的'],
   ['inspect', 'external-repo', 'delete', 'external-repo', '陈旧的备份、日志、临时文件是不是该清了'],
   ['inspect', 'session', 'outbound', 'session', '挑一个本地仓库翻翻，看有没有跑不过的测试'],
   ['inspect', 'plan', 'draft', 'plan', '优化 dsh-ego 插件自己'],
+  ['inspect', 'plan', 'close-plan', 'plan', '优化 dsh-ego 插件自己'],
   ['inspect', 'external-doc', 'edit-file', 'files', 'yaml / 配置里有没有没人用的项'],
   ['inspect', 'external-repo', 'edit-file', 'files', '陈旧的备份、日志、临时文件是不是该清了'],
-  ['inspect', 'plan', 'edit-file', 'files', '优化 dsh-ego 插件自己'],
   ['inspect', 'external-doc', 'memory-write', 'memory', 'yaml / 配置里有没有没人用的项'],
 ];
 
@@ -499,16 +502,18 @@ const LIVE_PRIMITIVES = {
   draft: true,
 };
 
-test('枚举：全量合法组合 19 个体 + 开关过滤 + 约束表截掉没意义的格', () => {
+test('枚举：全量合法组合 20 个体 + 开关过滤 + 约束表截掉没意义的格', () => {
   const all = enumerateCells({ includeDisabled: true });
-  assert.equal(all.length, 19, '9 原语 × 9 对象按约束表过滤后剩 19 格');
+  assert.equal(all.length, 20, '10 原语 × 9 对象按约束表过滤后剩 20 格');
   const keys = all.map((one) => `${one.primitive.id}|${one.objectKind.id}`);
   // 票面要的两格
   assert.ok(keys.includes('draft|plan'), '写方案×计划大纲必须在池里');
   assert.ok(keys.includes('inspect|plan'), '读文件×计划大纲必须在池里');
+  assert.ok(keys.includes('close-plan|plan'), '收方案×计划大纲必须在池里');
   // 约束表截掉的：删方案文档走 delete×files，改方案文档走 edit-file×files
   assert.equal(keys.includes('delete|plan'), false, '删×计划大纲无意义（删文档 = delete×files），不许入池');
   assert.equal(keys.includes('draft|files'), false, '写方案×文件无意义（产出文档的落盘路径记在 plan.files）');
+  assert.equal(keys.includes('close-plan|files'), false, '收方案只碰计划大纲；别的东西走 delete×files');
   assert.equal(keys.includes('edit-config|plan'), false, '改配置×计划大纲无意义');
   assert.equal(keys.includes('outbound|plan'), false, '外部通信×计划大纲无意义');
 
@@ -528,6 +533,7 @@ test('格号稳定：按原语序×对象序算，后加维度不挪已有编号
   assert.equal(cellIdOf('inspect', 'plan'), 'X09');
   assert.equal(cellIdOf('edit-file', 'files'), 'X10');
   assert.equal(cellIdOf('draft', 'plan'), 'X81');
+  assert.equal(cellIdOf('close-plan', 'plan'), 'X90', 'P10 追加在末尾，只加新格不挪老格号');
   assert.equal(cellIdOf('nope', 'files'), '', '认不出的原语给空串');
   // 每个枚举出来的格都带一个能反查回去的编号
   for (const one of enumerateCells({ includeDisabled: true })) {
