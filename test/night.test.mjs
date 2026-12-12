@@ -313,7 +313,7 @@ test('trimJournal：超上限只丢最旧的那几条，返回丢掉的数量', 
 /* ── 引擎级：夜间队列的计数与账本 ─────────────────────────── */
 
 /** 按 tick-ticket-gate.test.mjs 同一个 rig 形状搭一个最小引擎（不碰模型/宿主） */
-function makeNightRig({ cfg: cfgOverrides = {} } = {}) {
+function makeNightRig({ cfg: cfgOverrides = {}, stateSave = 'noop' } = {}) {
   const logs = [];
   const state = {
     nextRunAt: 0,
@@ -328,6 +328,9 @@ function makeNightRig({ cfg: cfgOverrides = {} } = {}) {
     nightJournal: [],
     nightAskCount: 0,
     nightDoCount: 0,
+    nightDigestText: '',
+    nightDigestKey: '',
+    nightSentAt: 0,
   };
   const cfg = {
     enabled: true,
@@ -359,10 +362,21 @@ function makeNightRig({ cfg: cfgOverrides = {} } = {}) {
    * 这里统一注入内存假存储，测试一个字节都不落盘。
    */
   const store = fakeStore();
+  /*
+   * stateSave='clone' 时按 lib/state.js 的口径模拟落盘：深拷贝一份再整份写回。
+   * 关键是「对象身份会变」——线上 createStateStore.save() 就是这么替换 state.nightJournal 的，
+   * 拼正文时抓的条目引用过了 save 就成了孤儿（summary 每拍重报那个坑）。
+   */
+  const save = () => {
+    if (stateSave !== 'clone') return;
+    const cloned = JSON.parse(JSON.stringify(state));
+    for (const key of Object.keys(state)) delete state[key];
+    Object.assign(state, cloned);
+  };
   const round = createRoundEngine({
     cfg,
     state,
-    save: () => {},
+    save,
     log: (line) => logs.push(line),
     gate: {},
     ctx: {},
@@ -446,6 +460,63 @@ test('早上汇总：真 do 与被跳过的 do 分开报，跳过的那几条不
   });
   assert.match(text, /昨夜攒了 1 张待开票的活/, '真攒下的那张照旧报');
   assert.match(text, /另有 待开票 1 张 撞到每夜上限/, '被跳过的要单独说一句');
+});
+
+/* ── 早间汇总的去重：同一批只报一次 ─────────────────────── */
+
+const MORNING = at(2026, 12, 12, 8, 10).getTime();
+const digestSays = (logs) => logs.filter((line) => line.includes('昨夜 ego：'));
+
+test('早上汇总：同一批连报两轮只出一次，盖戳按 key 落在当前 journal 上', async () => {
+  const { round, state, logs } = makeNightRig({ stateSave: 'clone' });
+  state.nightJournal = [
+    { kind: 'ask', hash: 'h1', title: '[夜] 要不要开夜间', at: at(2026, 12, 12, 2, 0).getTime() },
+    { kind: 'do', callId: 'c1', title: '改一行配置', at: at(2026, 12, 12, 3, 0).getTime() },
+  ];
+  const first = await round.sendNightDigest(MORNING);
+  assert.equal(first.ok, true);
+  assert.equal(digestSays(logs).length, 1, '第一轮报一条');
+  assert.match(digestSays(logs)[0], /记了 1 条待你定/);
+  // save() 把 journal 整份换成深拷贝，旧的条目引用已经是孤儿：戳必须按 key 落在当前条目上
+  assert.ok(
+    state.nightJournal.every((one) => one.digestAt === MORNING),
+    '盖戳要落到当前 journal（劫后余生靠这一条，不然每拍重报同一批）',
+  );
+  assert.match(String(state.nightDigestKey), /^2026-12-12\|2\|/, '批次键按夜键+条数记下');
+
+  const second = await round.sendNightDigest(MORNING + 10 * 60_000);
+  assert.equal(second.skipped, true, '同一批第二轮直接跳过');
+  assert.equal(digestSays(logs).length, 1, '不再开口第二遍');
+});
+
+test('早上汇总：同一夜又攒了新条目，批次变了要再报一次', async () => {
+  const { round, state, logs } = makeNightRig({ stateSave: 'clone' });
+  state.nightJournal = [{ kind: 'do', callId: 'c1', title: '第一件', at: at(2026, 12, 12, 3, 0).getTime() }];
+  await round.sendNightDigest(MORNING);
+  assert.equal(digestSays(logs).length, 1);
+  // 别的实例把 journal 盖回去时戳会掉：这时靠批次键认，多了一条就不再是同一批
+  state.nightJournal = [
+    { kind: 'do', callId: 'c1', title: '第一件', at: at(2026, 12, 12, 3, 0).getTime() },
+    { kind: 'ask', hash: 'h9', title: '[夜] 新的一条待定', at: at(2026, 12, 12, 4, 0).getTime() },
+  ];
+  const again = await round.sendNightDigest(MORNING + 15 * 60_000);
+  assert.equal(again.ok, true, '批次变了要再报');
+  assert.equal(digestSays(logs).length, 2);
+  assert.match(digestSays(logs)[1], /记了 1 条待你定/, '新报的这段说的是新增那条');
+});
+
+test('早上汇总：隔夜同一批也要再报（夜键进批次键，不吞第二天的）', async () => {
+  const { round, state, logs } = makeNightRig({ stateSave: 'clone' });
+  const entries = [{ kind: 'do', callId: 'c1', title: '第一件', at: at(2026, 12, 11, 3, 0).getTime() }];
+  state.nightJournal = entries.map((one) => ({ ...one }));
+  await round.sendNightDigest(MORNING);
+  assert.equal(digestSays(logs).length, 1);
+  // 第二天早上，同一批条目重现（戳丢了）：夜键换了，不许被昨天的批次键挡住
+  state.nightJournal = entries.map((one) => ({ ...one }));
+  const again = await round.sendNightDigest(at(2026, 12, 13, 8, 10).getTime());
+  assert.equal(again.ok, true, '跨夜照报');
+  assert.equal(digestSays(logs).length, 2);
+  assert.match(String(state.nightDigestKey), /^2026-12-13\|/, '批次键换成新的一夜');
 });
 
 test('连撞三拍每夜上限也不许退避：到上限是配置收手，不是这一拍坏了', async () => {
