@@ -1266,6 +1266,18 @@ test('GA22：每个文件都注入成 ok 才放行；plan.files 空也要拒', a
   const empty = await gate.checkPlan(closePlanDoc([]), { candidates: [closeCandidate()] });
   assert.equal(empty.ok, false);
   assert.match(empty.reject.find((one) => one.ga === 'GA22').why, /plan\.files/);
+
+  // 动作格不是收方案、但 plan.steps 里写了 P10：照样核（不许绕开文件判据）
+  const sneaky = await createGate().checkPlan(closePlanDoc(), {
+    candidates: [candidate({
+      primitive: 'draft',
+      objectKind: 'plan',
+      read: cell('inspect', 'plan'),
+      action: cell('draft', 'plan'),
+      defaults: { impact: 'local-write', reversibility: 'auto' },
+    })],
+  });
+  assert.ok(gAs(sneaky.reject).includes('GA22'), 'steps 里写 P10 也要核文件');
 });
 
 /* ── 结构与接线 ────────────────────────────────────────────────────── */
