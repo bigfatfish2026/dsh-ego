@@ -24,11 +24,17 @@ import {
   backlogIdInGoal,
   buildAskRow,
   buildDigestText,
+  buildReconcileText,
   canDrainNight,
   countNightAsks,
   createNightPool,
+  isoWeekKey,
   limitReached,
   nightKeyOf,
+  NIGHT_RECONCILE_HOUR,
+  reconcileDueAt,
+  STALE_NIGHT_TICKET_MS,
+  staleNightTickets,
   trimJournal,
 } from '../lib/night.js';
 import { enqueuePending, pendingCount } from '../lib/pending-queue.js';
@@ -510,4 +516,63 @@ test('夜间计数对账：journal 当夜 ask 数与 nightAskCount 不符时按 
 
   round.rollNightCounters(at(2026, 12, 11, 5, 0).getTime());
   assert.equal(logs.filter((line) => line.startsWith('night_counter_mismatch｜')).length, 1, '账对上了就不再报');
+});
+
+test('isoWeekKey：同一 ISO 周同一个键，跨周换键（按本地日历，跨年也归对）', () => {
+  const monday = at(2026, 12, 7, 0, 0).getTime();
+  const sunday = at(2026, 12, 13, 23, 59).getTime();
+  assert.equal(isoWeekKey(monday), isoWeekKey(sunday), '周一到周日同一周');
+  assert.equal(isoWeekKey(monday), '2026-W50');
+  assert.equal(isoWeekKey(at(2026, 12, 14, 0, 0).getTime()), '2026-W51', '下周一换键');
+  assert.equal(isoWeekKey(at(2026, 1, 1, 0, 0).getTime()), '2026-W01', '周四所在周算新年第一周');
+  assert.equal(isoWeekKey(at(2025, 12, 29, 0, 0).getTime()), '2026-W01', '跨年那一周同一键');
+  assert.equal(isoWeekKey(NaN), '', '时间认不出返回空串');
+});
+
+test('reconcileDueAt：本周一固定时刻，周一该点前不算到期', () => {
+  const mondayNine = at(2026, 12, 7, NIGHT_RECONCILE_HOUR, 0).getTime();
+  assert.equal(reconcileDueAt(at(2026, 12, 8, 15, 0).getTime()), mondayNine, '周二看的是本周一固定时刻');
+  assert.equal(reconcileDueAt(at(2026, 12, 7, 8, 59).getTime()), mondayNine, '周一 8:59 还没到点');
+  assert.equal(reconcileDueAt(at(2026, 12, 13, 23, 0).getTime()), mondayNine, '周日仍算同一周');
+  assert.equal(reconcileDueAt(at(2026, 12, 14, 0, 30).getTime()), at(2026, 12, 14, NIGHT_RECONCILE_HOUR, 0).getTime(), '下周一换锚点');
+});
+
+test('staleNightTickets：只挑空票号且锚点超 24h 的台账，队列 pending 也一起算', () => {
+  const now = at(2026, 12, 12, 10, 0).getTime();
+  const ledger = [
+    { callId: 'old', ticketId: '', createdAt: now - 30 * 60 * 60_000 },
+    { callId: 'fresh', ticketId: '', createdAt: now - 2 * 60 * 60_000 },
+    { callId: 'filled', ticketId: 't-1', createdAt: now - 30 * 60 * 60_000 },
+    { callId: 'noanchor', ticketId: '' },
+    { callId: 'legacy', ticketId: '', at: now - 40 * 60 * 60_000 },
+    { callId: 'edge-old', ticketId: '', createdAt: now - STALE_NIGHT_TICKET_MS - 1 },
+    { callId: 'edge-new', ticketId: '', createdAt: now - STALE_NIGHT_TICKET_MS + 1 },
+  ];
+  const queue = [
+    { callId: 'q-old', at: now - 26 * 60 * 60_000 },
+    { callId: 'q-new', at: now - 60 * 60_000 },
+  ];
+  const { ledger: stale, pending, total } = staleNightTickets({ ledger, queue, nowMs: now });
+  assert.deepEqual(
+    stale.map((one) => one.callId),
+    ['old', 'noanchor', 'legacy', 'edge-old'],
+    '超期 + 没锚点的都算，填充过的、24h 内的都不算',
+  );
+  assert.deepEqual(pending.map((one) => one.callId), ['q-old'], '队列只算超期的');
+  assert.equal(total, 5);
+  assert.equal(staleNightTickets({ ledger: [], queue: [], nowMs: now }).total, 0, '没超期条目就是 0');
+});
+
+test('buildReconcileText：一条消息说清条数、分类与最早一笔', () => {
+  const now = at(2026, 12, 12, 10, 0).getTime();
+  const text = buildReconcileText({
+    week: '2026-W50',
+    ledger: [{ callId: 'a', ticketId: '', createdAt: now - 3 * 24 * 60 * 60_000 }],
+    pending: [{ callId: 'b', at: now - 2 * 24 * 60 * 60_000 }],
+    nowMs: now,
+  });
+  assert.match(text, /2026-W50/);
+  assert.match(text, /超 24h 还没开票 2 条（空票号 1、申请压着 1，最早一笔 3 天前）/);
+  assert.match(text, /这周只报这一次/);
+  assert.equal(buildReconcileText({ week: '2026-W50', nowMs: now }), '', '没东西可报就空串');
 });

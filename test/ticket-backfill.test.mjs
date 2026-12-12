@@ -16,6 +16,7 @@ import {
   readTicketsFromDb,
 } from '../lib/ticket-backfill.js';
 import { createRoundEngine } from '../lib/engines/round.js';
+import { isoWeekKey } from '../lib/night.js';
 import { defaultState } from '../lib/state.js';
 
 const minute = 60_000;
@@ -268,4 +269,108 @@ test('round 接线：0 命中留空并记一行 miss，不硬猜', async () => {
   assert.deepEqual(result, { filled: 0, missed: 1 });
   assert.equal(state.nightTickets[0].ticketId, '');
   assert.ok(logs.some((line) => line.startsWith('night_backfill:miss｜新入队空票号 1 条：0命中 1')));
+});
+
+const HOUR = 60 * 60_000;
+
+/** 每周对账的假装置：目标会话在活表、followup 记进 sent，日志进 logs */
+function reconcileRig() {
+  const state = defaultState();
+  const logs = [];
+  const sent = [];
+  const round = createRoundEngine({
+    cfg: {
+      quietStart: 23.66,
+      quietEnd: 8,
+      nightMode: true,
+      nightDigest: true,
+      privateOnly: false,
+      pendingTtlMinutes: 90,
+      targetSession: 'session-owner',
+      tickIntervalMinutes: 60,
+      delayMaxMinutes: 8,
+      diceProbability: 1,
+    },
+    state,
+    save: () => {},
+    log: (line) => logs.push(line),
+    gate: {},
+    ctx: {
+      agents: {
+        get: () => ({
+          status: 'idle',
+          session: {},
+          followup: async (message) => {
+            sent.push(message);
+          },
+        }),
+      },
+    },
+    proposer: {},
+    adjudicator: {},
+    scopeOf: () => 'c2c',
+    fmt: (value) => String(value),
+    readTickets: async () => [],
+    openNightStore: async () => ({ list: () => [], db: { close: () => {} } }),
+  });
+  return { state, logs, sent, round };
+}
+
+test('24h 内新 miss 立报，每周对账不掺和', async () => {
+  const { state, logs, sent, round } = reconcileRig();
+  const now = new Date(2026, 11, 9, 10, 0).getTime();
+  state.nightTickets = [
+    { callId: 'p-fresh', goal: '/tmp/a', brief: '补一行', ticketId: '', at: now - 2 * HOUR, createdAt: now - 2 * HOUR },
+  ];
+
+  await round.backfillNightTickets(now);
+  assert.ok(
+    logs.some((line) => line.startsWith('night_backfill:miss｜新入队空票号 1 条')),
+    '24h 内的新 miss 仍旧当拍报',
+  );
+  const reconciled = await round.reconcileNightTickets(now);
+  assert.deepEqual(reconciled, { skipped: true, total: 0 }, '没超期条目不进对账');
+  assert.equal(sent.length, 0);
+  assert.equal(logs.filter((line) => line.startsWith('night_reconcile:')).length, 0);
+});
+
+test('超期条目本周已对账过就不再报', async () => {
+  const { state, logs, sent, round } = reconcileRig();
+  const now = new Date(2026, 11, 9, 10, 0).getTime();
+  state.nightTickets = [
+    { callId: 'p-old', goal: '/tmp/b', brief: '补两行', ticketId: '', at: now - 30 * HOUR, createdAt: now - 30 * HOUR },
+  ];
+  state.nightReconcileWeek = isoWeekKey(now);
+
+  const result = await round.reconcileNightTickets(now);
+  assert.deepEqual(result, { skipped: true, total: 1 });
+  assert.equal(logs.filter((line) => line.startsWith('night_reconcile:')).length, 0);
+  assert.equal(sent.length, 0, '本周报过了就不再提醒');
+});
+
+test('跨周再报一次：空票号与队列 pending 一起汇总，同一周第二次静默', async () => {
+  const { state, logs, sent, round } = reconcileRig();
+  const now = new Date(2026, 11, 9, 10, 0).getTime();
+  state.nightTickets = [
+    { callId: 'p-old', goal: '/tmp/b', brief: '补两行', ticketId: '', at: now - 30 * HOUR, createdAt: now - 30 * HOUR },
+  ];
+  state.pendingNightTicketQueue = [
+    { id: 'q1', callId: 'p-queued', goal: '/tmp/c', brief: '补三行', at: now - 26 * HOUR },
+  ];
+  state.nightReconcileWeek = isoWeekKey(now - 7 * 24 * HOUR);
+
+  const first = await round.reconcileNightTickets(now);
+  assert.equal(first.ok, true);
+  assert.equal(first.total, 2);
+  assert.equal(first.reminded, true);
+  assert.equal(sent.length, 1, '一次 owner 提醒');
+  assert.match(sent[0].content[0].text, /超 24h 还没开票 2 条（空票号 1、申请压着 1/);
+  assert.equal(state.nightReconcileWeek, isoWeekKey(now), '本周键落盘');
+  const lines = logs.filter((line) => line.startsWith('night_reconcile:'));
+  assert.equal(lines.length, 1, '一周只留一行汇总日志');
+  assert.match(lines[0], /night_reconcile:2026-W50｜超期未开票 2 条（空票号 1、队列 pending 1）/);
+
+  const second = await round.reconcileNightTickets(now + HOUR);
+  assert.deepEqual(second, { skipped: true, total: 2 });
+  assert.equal(sent.length, 1, '同一周不再发第二条');
 });
