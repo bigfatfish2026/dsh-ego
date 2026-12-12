@@ -11,8 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   BACKFILL_WINDOW_MS,
+  MIN_MATCH_GAP_MS,
   createTicketReader,
   matchNightTickets,
+  pickClosestTicket,
   readTicketsFromDb,
 } from '../lib/ticket-backfill.js';
 import { createRoundEngine } from '../lib/engines/round.js';
@@ -33,18 +35,59 @@ test('唯一命中：窗口内只有一张票就回填', () => {
   ]);
 });
 
-test('多命中：窗口内两张票就留空，不猜', () => {
+test('多命中：两张票差不到 3 分钟就留空，不猜', () => {
   const { fills, misses } = matchNightTickets(
     [{ callId: 'proactive-2', createdAt: T0, ticketId: '' }],
     [
       { id: 't-a', createdAt: T0 + 1 * minute },
-      { id: 't-b', createdAt: T0 + 5 * minute },
+      { id: 't-b', createdAt: T0 + 3 * minute },
     ],
   );
   assert.equal(fills.length, 0);
   assert.equal(misses.length, 1);
   assert.equal(misses[0].reason, 'multiple');
   assert.deepEqual(misses[0].candidates, ['t-a', 't-b']);
+});
+
+test('多命中差距大：取离 at 最近的一张', () => {
+  const { fills, misses } = matchNightTickets(
+    [{ callId: 'proactive-2b', createdAt: T0, ticketId: '' }],
+    [
+      { id: 't-far', createdAt: T0 + 11 * minute },
+      { id: 't-near', createdAt: T0 + 2 * minute },
+    ],
+  );
+  assert.equal(misses.length, 0);
+  assert.deepEqual(fills, [
+    { callId: 'proactive-2b', ticketId: 't-near', createdAt: new Date(T0 + 2 * minute).toISOString() },
+  ]);
+});
+
+test('pickClosestTicket 纯函数：单张 / 差距大取最近 / 差距小留空 / 0 张 / 锚点非法', () => {
+  assert.equal(pickClosestTicket([{ id: 't-one', createdAt: T0 + minute }], T0)?.id, 't-one');
+  assert.equal(
+    pickClosestTicket(
+      [
+        { id: 't-near', createdAt: T0 + minute },
+        { id: 't-far', createdAt: T0 + 10 * minute },
+      ],
+      T0,
+    )?.id,
+    't-near',
+  );
+  assert.equal(
+    pickClosestTicket(
+      [
+        { id: 't-a', createdAt: T0 + minute },
+        { id: 't-b', createdAt: T0 + 2 * minute },
+      ],
+      T0,
+    ),
+    null,
+  );
+  assert.equal(pickClosestTicket([], T0), null);
+  assert.equal(pickClosestTicket([{ id: 't-x', createdAt: T0 }], NaN), null);
+  assert.equal(MIN_MATCH_GAP_MS, 3 * minute);
 });
 
 test('0 命中：窗口内没有票就留空', () => {
@@ -147,7 +190,7 @@ test('只读 sqlite：按 createdAt 区间取 id/createdAt', async () => {
     CREATE TABLE tickets (id TEXT PRIMARY KEY, createdAt TEXT NOT NULL);
     INSERT INTO tickets VALUES ('t-in', '2026-12-10T23:31:00.000Z');
     INSERT INTO tickets VALUES ('t-in-2', '2026-12-10T23:33:00.000Z');
-    INSERT INTO tickets VALUES ('t-out', '2026-12-10T23:40:00.000Z');
+    INSERT INTO tickets VALUES ('t-out', '2026-12-10T23:46:00.000Z');
   `);
   db.close();
   try {
