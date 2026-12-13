@@ -79,14 +79,11 @@
         # 窗口 60 天写死在 lib/veto.js（规则第七节，不改配置）；
         # 不设容量上限、不做自动清理/归档（规则第十四节）：文件只增，读侧按 60 天过滤。
         # 手工清：删掉或清空这个文件即可，下一拍自动当空账，不用重启。
-        # vetoPath: ~/.dsh-ego/veto.jsonl
         # 工单池库（solution 动机每拍只读取「已定方案」）：默认 ~/.dsh/backlog/backlog.db，
         # 与 dsh-backlog 的落点一致；只读，库不在/没表按空池处理。改这项要重启才生效。
-        #   backlogPath: ~/.dsh/backlog/backlog.db
         # 方案落盘（改 gate 前的重放回归）：每版 stage2 plan 一行 JSONL，
         # 超 20MB / 3000 行自动改名成 .1；默认 ~/.dsh-ego/plans.jsonl，
         # 可用 plansPath 或 DSH_EGO_PLANS_PATH 换位置。重放：node scripts/replay.js（见 README「想法重放」）
-        #   plansPath: ~/.dsh-ego/plans.jsonl
         # 偏好服务名：前端在 ctx 上挂了别的名字就改这里；没有这个服务会退回读文件
         prefsService: 'qqbot/prefs'
         # 调试用：手动催一拍。touch 这个文件，15 秒内立刻跑一拍：
