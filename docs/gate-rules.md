@@ -1,10 +1,10 @@
 # gate 规则整理（dsh-ego / feature/two-stage）
 
-gate 是裁决器的第一关：纯代码，不调模型，只看提议器（stage2）交上来的那一份 plan 能不能用。它不拼提示词、不发消息、不写 state，只回一份 verdict，形状是 `{ok, allowDo, reject, downgrade, unsupported, unsure, notes, hits, checks}`（gate.js:1334-1344）。
+gate 是裁决器的第一关：纯代码，不调模型，只看提议器（stage2）交上来的那一份 plan 能不能用。它不拼提示词、不发消息、不写 state，只回一份 verdict，形状是 `{ok, allowDo, reject, downgrade, unsupported, unsure, notes, hits, checks}`（gate.js:1366-1376）。
 
-在裁决器里的位置是 **gate → veto → arbiter → judge**：gate 先跑 GA1~GA21（GA18 起按动机挂表，见 `STAGE2_MOTIVATION_RULES`；GA21 是方案三问），判不了的灰色条目收进 `unsure`；过了否决账本（veto）之后，`unsure` 非空才叫 arbiter 逐条判；最后才把方案交给终审。arbiter 这一关见文末。
+在裁决器里的位置是 **gate → veto → arbiter → judge**：gate 先跑 GA1~GA22（GA18 起按动机挂表，见 `STAGE2_MOTIVATION_RULES`；GA21 是方案三问，GA22 是收方案的文件逐个核），判不了的灰色条目收进 `unsure`；过了否决账本（veto）之后，`unsure` 非空才叫 arbiter 逐条判；最后才把方案交给终审。arbiter 这一关见文末。
 
-gate 里有两段：`checkStage2Plan` 是纯函数（不读盘、不看时钟，856 起），跑 GA1/GA2/GA6~GA14 的轻量版加 GA15/GA16 结构；GA3/GA4/GA5 要真读盘，由 `createGate().checkPlan` 拿注入的 deps 补跑（2110 起）。
+gate 里有两段：`checkStage2Plan` 是纯函数（不读盘、不看时钟，856 起），跑 GA1/GA2/GA6~GA14 的轻量版加 GA15/GA16 结构；GA3/GA4/GA5 与 GA22 的待核查项要真读盘，由 `createGate().checkPlan` 拿注入的 deps 补跑（2186 起）。
 
 四种处置：
 
@@ -42,6 +42,7 @@ gate 里有两段：`checkStage2Plan` 是纯函数（不读盘、不看时钟，
 | GA19 | 执行面收敛（solution） | steps 里有 edit-file/edit-config 以外的动作原语，或方案文本命中重启/停服/删数据/改表 | downgrade（→ ask） | gate.js:564-592 |
 | GA20 | 单步（solution） | plan.steps 里的动作步多于 1 步 | downgrade（→ ask） | gate.js:602-610 |
 | GA21 | 方案三问（gain / surface / fallback） | 三问缺、某项是空话（去标点后不足 8 字 / 只有「提升」「优化」这类词）、gain 没数字也没点到方案自己的对象·文件·证据，或三问与正文自相矛盾 | downgrade（→ silent） | gate.js:681-810, 1302-1319 |
+| GA22 | 收方案的文件逐个核 | 动作格是 close-plan 或 steps 含 P10 时：plan.files 为空/含空项，或任一文件不在 plans/ 下、文件名没票号、票没完成、正文还有下一步；没注入 isClosablePlan 或核查抛错 | reject | gate.js:1334-1351, 2293-2317；判据 plan-status.js:367-404 |
 
 ## GA1：pick 必须是本拍候选，且那一格开着
 
@@ -392,6 +393,28 @@ GA16 要求第一步是只读原语，合法方案最少是「读一步 + 动一
 
 **不动的东西**：replay 逻辑、state 字段都没动；三问只落在 plan 上（`parseStage2Plan` 的 abort / continue 两个 return 都带 `justify`），旧记录没有这个键就是 `null`。
 
+## GA22：收方案的文件逐个核
+
+**防什么**：close-plan 删的是 plans/ 下的方案原件，删了不可逆——文件不在方案目录、票还没做完、正文还有下一步、或者这拍拿不到读盘能力，都不许删。
+
+**判据**：只在动作格是 `close-plan`、或 `plan.steps` 里解析出 P10 时生效（gate.js:1334-1336）。`checkStage2Plan` 只产出待核查项（1337-1351）：`plan.files` 为空即 reject「收方案要写 plan.files」；某一条是空串也 reject；非空项逐个 push 进 `checks`（`{ga:'GA22', file}`），不抽样。读盘那半由 `checkPlan` 补跑（2293-2317）：对每个 `check.file` 调注入的 `deps.isClosablePlan`；返回 `status==='ok'` 放行，没注入、调用抛错、`missing`/`invalid`/`denied` 等非 ok 一律 reject，不进重写。`isClosablePlan` 在 index.js:189 注入成 `planCloser.describe(file)`。
+
+**核什么**（plan-status.js:367-404 的 `describe`）：相对路径先按 `plans/`、再按工作区根定位（339-349）；文件不存在 → `missing`；文件名是 `README.md` → `invalid`；realpath 不在 `plans/` 下 → `denied`；读不了 → `invalid`；其余交给 `judgePlan`（264-302）：文件名里必须有 `bl-…-xxxx` / `t-…-xxxx` 票号（正文里提到的只算 `mentioned`，不作依据），t-id 在 tickets.db 必须 `state='done'`、bl-id 在 backlog.db 必须 `status='已完成'`，正文命中 `下一步|待办：|未做|等主人|待定|待开关|TODO|[ ]|未完成|还剩` 任一就不收。「备份副本 md5 与原件一致」在真正删的 `closePlan` 里核（425-435），不在 `describe`/GA22 这一层。
+
+**why 模板原文**：
+
+```text
+收方案要写 plan.files：把准备收掉的那几份方案路径列出来（plans/*.md）
+plan.files 里有一条是空的
+没注入 isClosablePlan（读盘那一半不在 gate 里），收方案的文件这一拍核不了，先不删
+核查「${check.file}」时抛错：${String(error?.message ?? error)}，核不了先不删
+「${check.file}」还不能收：${res?.reason || status || '未核'}
+```
+
+**处置与重写**：reject（gate.js:1338-1341、1345、2301、2309、2315），`REWRITE_GATE_ACTIONS` 里没有 GA22，不进重写，这一拍直接不动。
+
+**已知局限**：只认 `plan.files`，不看 `object.value`；写进来的值一律当路径，不做模糊匹配；`missing` 与 `invalid` 到 gate 层都只落一句 reject，原因文本由 `plan-status.js` 给；`describe` 不核备份 md5，md5 一致留到真删那一刻；票号只认文件名，正文提到的票号不参与判定。
+
 ## 重写与耗尽
 
 `REWRITE_GATE_ACTIONS`（gate.js:450-466）的完整映射：
@@ -416,7 +439,7 @@ GA16 要求第一步是只读原语，合法方案最少是「读一步 + 动一
 
 落到 `silent` 的：GA1、GA2、GA3、GA6、GA10、GA15、GA16、GA17、GA21，共 9 条（GA21 原本就按降级处置，用满次数落 silent）。落到 `ask` 的：GA7、GA8、GA12、GA18、GA19、GA20，共 6 条（后三条是 solution 专属，原本就按降级 ask 处置）。
 
-不在表里的：GA4/GA5/GA9/GA14 保持 reject，不进循环；GA11/GA13 判不了、没有 code，不进循环，仍是普通降级进终审落 `ask`。GA12 的三个分支各带自己的 code（`files`/`steps`/`estLines`），`REWRITE_CODES` 是这 14 个 GA 名加这三个分支。
+不在表里的：GA4/GA5/GA9/GA14/GA22 保持 reject，不进循环；GA11/GA13 判不了、没有 code，不进循环，仍是普通降级进终审落 `ask`。GA12 的三个分支各带自己的 code（`files`/`steps`/`estLines`），`REWRITE_CODES` 是这 15 个 GA 名加这三个分支。
 
 次数：`DEFAULT_MAX_REWRITE = 3`（proposer.js:141），范围 1–5，`clampMaxRewrite` 把非数字打回默认、非整数截断、小于 1 夹到 1（proposer.js:150-165）。每轮打一行 `stage2_rewrite:${n}｜by:${ga}｜left:${剩余}｜why:${原因}`；用满时打 `rewrite_exhausted:共${rewrites}次｜原因:${ga}｜落回:${originalAction}｜${why}`（rewrite.js:175），然后按 `exhaustedDecision` 出 `silent`（`text=''`、`ticket=null`）或 `ask`。
 
