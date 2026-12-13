@@ -177,7 +177,7 @@
               motivation: social
             - text: 记忆里有没有新条目、有没有互相矛盾的
               motivation: memory
-            - text: 宿主机器的状态：判据照 host_alerts 的线——温度 ≥78℃（CPU/NVMe）、内存 >85%、磁盘 >85%、swap
+            - text: 宿主机器的状态：判据照 host_alerts 的线——温度 ≥72℃（CPU/NVMe）、内存 >85%、磁盘 >85%、swap
                 >85%、CPU >85%、每核负载 >1.5；服务看 systemd，日志只翻
                 ~/fatfish/logs/service-watch.log 与
                 ~/fatfish/logs/presence.log 的尾部，别全量翻
