@@ -16,9 +16,9 @@ npm test                             # = node --test test/*.test.mjs
 
 ## 死代码检测
 
-改完顺带跑一遍静态扫描（不在 `npm test` 里，也不卡提交）。现状：47 个 `.js` 源文件（`lib/` 46 + `scripts/` 1）、58 个 `test/*.test.mjs`。
+改完顺带跑一遍静态扫描（不在 `npm test` 里，也不卡提交）。现状：49 个 `.js` 源文件（`lib/` 48 + `scripts/` 1）、60 个 `test/*.test.mjs`。
 
-- `npx knip`：查未用文件/导出/依赖，输出分 `Unused files (N)`、`Unused exports (N)` 组，每条「路径:行:列 符号 类型」。仓库没装也没配，直接跑报 `Unused files (58)`（`test/*` 全在）、`Unused exports (295)`，属没配 entry 的误报；先配 `knip.json`（entry 含 `test/*.test.mjs`、`scripts/*.js`，project 限 `lib/**/*.js`）再判。
+- `npx knip`：查未用文件/导出/依赖，输出分 `Unused files (N)`、`Unused exports (N)` 组，每条「路径:行:列 符号 类型」。仓库没装也没配，直接跑报 `Unused files (61)`（`test/*` 60 个全在，外加 `scripts/replay.js`）、`Unused exports (328)`，属没配 entry 的误报；先配 `knip.json`（entry 含 `test/*.test.mjs`、`scripts/*.js`，project 限 `lib/**/*.js`）再判。
 - `npx ts-prune`：只查未用导出，输出 `路径:行 - 符号`；本仓库没 `tsconfig.json`，实测直接 `FileNotFoundError: File not found: .../tsconfig.json`，要用得补带 `allowJs` 的 tsconfig。
 
 怎么看：`Unused files` 先确认真没人引用；`Unused exports` 排除动态引用——宿主按名字调的导出、`lib/route.js` 给测试注入的函数、`import()` 加载都不算死；测试文件被报未用也是误报（`node --test` 按 glob 跑，没有静态 import）。判不准就留着。
