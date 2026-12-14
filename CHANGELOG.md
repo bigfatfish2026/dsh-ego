@@ -27,6 +27,13 @@
   一致）：只凭 `memory_recall` 的提议认不出可核路径，按「证据不足」打回（`lib/gate.js:1252`）；
   代码侧默认仍是 `missing`（`lib/config.js:149`），新装的人照模板走就是 `strict`。
 
+### Removed
+
+- 删掉一次性画图脚本 `docs/figures/draw_ego_arch.py`（400 行）：全仓只有它自己的 docstring 与
+  argparse 文案提到它，`README.md:5` 引的是已生成的 `docs/img/ego-arch.png`（1593×1047，
+  即脚本 `--scale 0.88` 的产物），`package.json` 的 `files` 也只收 `docs/img/*`，脚本本就不进 npm 包。
+  架构图以现有 png 为准，不再留重画入口。
+
 ## [1.2.0] - 2026-12-08
 
 ### Added
