@@ -397,7 +397,7 @@ GA16 要求第一步是只读原语，合法方案最少是「读一步 + 动一
 
 **防什么**：close-plan 删的是 plans/ 下的方案原件，删了不可逆——文件不在方案目录、票还没做完、正文还有下一步、或者这拍拿不到读盘能力，都不许删。
 
-**判据**：只在动作格是 `close-plan`、或 `plan.steps` 里解析出 P10 时生效（搜 `close-plan` 的 GA22 段）。`checkStage2Plan` 只产出待核查项（搜 `收方案要写 plan.files`）：`plan.files` 为空即 reject「收方案要写 plan.files」；某一条是空串也 reject；非空项逐个 push 进 `checks`（`{ga:'GA22', file}`），不抽样。读盘那半由 `checkPlan` 补跑（搜 `isClosablePlan`）：对每个 `check.file` 调注入的 `deps.isClosablePlan`；返回 `status==='ok'` 放行，没注入、调用抛错、`missing`/`invalid`/`denied` 等非 ok 一律 reject，不进重写。`isClosablePlan` 在 `index.js` 注入成 `planCloser.describe(file)`。
+**判据**：只在动作格是 `close-plan`、或 `plan.steps` 里解析出 P10 时生效（搜 `closesPlan`）。`checkStage2Plan` 只产出待核查项（搜 `收方案要写 plan.files`）：`plan.files` 为空即 reject「收方案要写 plan.files」；某一条是空串也 reject；非空项逐个 push 进 `checks`（`{ga:'GA22', file}`），不抽样。读盘那半由 `checkPlan` 补跑（搜 `isClosablePlan`）：对每个 `check.file` 调注入的 `deps.isClosablePlan`；返回 `status==='ok'` 放行，没注入、调用抛错、`missing`/`invalid`/`denied` 等非 ok 一律 reject，不进重写。`isClosablePlan` 在 `index.js` 注入成 `planCloser.describe(file)`。
 
 **核什么**（`plan-status.js` 的 `describe`）：相对路径先按 `plans/`、再按工作区根定位（`candidatesOf` / `locate`）；文件不存在 → `missing`；文件名是 `README.md` → `invalid`；realpath 不在 `plans/` 下 → `denied`；读不了 → `invalid`；其余交给 `judgePlan`：文件名里必须有 `bl-…-xxxx` / `t-…-xxxx` 票号（正文里提到的只算 `mentioned`，不作依据），t-id 在 tickets.db 必须 `state='done'`、bl-id 在 backlog.db 必须 `status='已完成'`，正文命中 `下一步|待办：|未做|等主人|待定|待开关|TODO|[ ]|未完成|还剩` 任一就不收。「备份副本 md5 与原件一致」在真正删的 `closePlan` 里核，不在 `describe`/GA22 这一层。
 
