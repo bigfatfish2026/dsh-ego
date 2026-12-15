@@ -104,7 +104,7 @@ plan.steps 里的「${step}」不在配对矩阵里（${parsed.primitive} 不碰
 
 **防什么**：方案引一个不存在的文件，或者行号写飞了（文件只有 50 行却写 `:900`）。
 
-**判据**：`anchor` 必须匹配 `FILE_LINE_PATTERN`（gate.js:65-68）。冒号前面得是个像样的文件名：带已知后缀（`js|mjs|cjs|yml|yaml|md` + `json|ts|tsx|sh|toml|ini|conf|txt|lock`）、或落在固定名里（`.gitignore`/`.npmignore`/`.dockerignore`/`.gitattributes`/`.editorconfig`/`.env`/`Dockerfile`/`Makefile`）；名字后还能跟一段 `.bak-20261117` 这种备份戳，最后接 `:行号`（可带 `-结束行`）。`http://10.0.0.5:8080`、裸时间 `12:30`、`2026-11-18T00:34:21Z`、`GA8:1` 都不算。不匹配不拒，只记 unsupported。匹配后交 `deps.checkFileLine` 查盘，返回 `missing` 或 `invalid` 即命中；返回 `denied` 归 GA5。
+**判据**：`anchor` 必须匹配 `FILE_LINE_PATTERN`（gate.js:60-63）。冒号前面得是个像样的文件名：带已知后缀（`js|mjs|cjs|yml|yaml|md` + `json|ts|tsx|sh|toml|ini|conf|txt|lock`）、或落在固定名里（`.gitignore`/`.npmignore`/`.dockerignore`/`.gitattributes`/`.editorconfig`/`.env`/`Dockerfile`/`Makefile`）；名字后还能跟一段 `.bak-20261117` 这种备份戳，最后接 `:行号`（可带 `-结束行`）。`http://10.0.0.5:8080`、裸时间 `12:30`、`2026-11-18T00:34:21Z`、`GA8:1` 都不算。不匹配不拒，只记 unsupported。匹配后交 `deps.checkFileLine` 查盘，返回 `missing` 或 `invalid` 即命中；返回 `denied` 归 GA5。
 
 **why 模板原文**：
 
