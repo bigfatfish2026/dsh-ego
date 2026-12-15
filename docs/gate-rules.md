@@ -1,10 +1,10 @@
 # gate 规则整理（dsh-ego / feature/two-stage）
 
-gate 是裁决器的第一关：纯代码，不调模型，只看提议器（stage2）交上来的那一份 plan 能不能用。它不拼提示词、不发消息、不写 state，只回一份 verdict，形状是 `{ok, allowDo, reject, downgrade, unsupported, unsure, notes, hits, checks}`（gate.js:1366-1376）。
+gate 是裁决器的第一关：纯代码，不调模型，只看提议器（stage2）交上来的那一份 plan 能不能用。它不拼提示词、不发消息、不写 state，只回一份 verdict，形状是 `{ok, allowDo, reject, downgrade, unsupported, unsure, notes, hits, checks}`（`checkStage2Plan` 的 return，搜 `allowDo: reject.length === 0`）。
 
 在裁决器里的位置是 **gate → veto → arbiter → judge**：gate 先跑 GA1~GA22（GA18 起按动机挂表，见 `STAGE2_MOTIVATION_RULES`；GA21 是方案三问，GA22 是收方案的文件逐个核），判不了的灰色条目收进 `unsure`；过了否决账本（veto）之后，`unsure` 非空才叫 arbiter 逐条判；最后才把方案交给终审。arbiter 这一关见文末。
 
-gate 里有两段：`checkStage2Plan` 是纯函数（不读盘、不看时钟，856 起），跑 GA1/GA2/GA6~GA14 的轻量版加 GA15/GA16 结构；GA3/GA4/GA5 与 GA22 的待核查项要真读盘，由 `createGate().checkPlan` 拿注入的 deps 补跑（2186 起）。
+gate 里有两段：`checkStage2Plan` 是纯函数（不读盘、不看时钟，搜 `export function checkStage2Plan`），跑 GA1/GA2/GA6~GA14 的轻量版加 GA15/GA16 结构；GA3/GA4/GA5 与 GA22 的待核查项要真读盘，由 `createGate().checkPlan` 拿注入的 deps 补跑（搜 `async function checkPlan`）。
 
 四种处置：
 
@@ -17,32 +17,32 @@ gate 里有两段：`checkStage2Plan` 是纯函数（不读盘、不看时钟，
 
 ## 总表
 
-行号以当前 gate.js 为准；GA3/GA4/GA10/GA17 的 unsure 分支另标了行号。
+源码位置一律按 grep 锚点定位：gate.js 的规则段搜 `── GAx：` 注释，其余用符号名；不记行号，行号必漂。
 
-| 编号 | 管什么 | 触发条件一句话 | 命中处置 | 源码行号 |
+| 编号 | 管什么 | 触发条件一句话 | 命中处置 | 源码位置 |
 | --- | --- | --- | --- | --- |
-| GA1 | pick 是候选且开关开着 | pick 不在本拍 candidates 里，或那格原语/对象在配置里显式为 false | downgrade（→ silent） | gate.js:903-922 |
-| GA2 | 对象类别与 steps 配对 | object.kind 与 pick 那一格的对象不一致，或 steps 里的原语×对象不在配对矩阵里 | downgrade（→ silent） | gate.js:933-958 |
-| GA3 | 对象真的存在 | files/config 对象查盘后 missing 或 invalid；service / memory / ticket / session / external* 类没有查询源 | downgrade（→ silent）；非本地类进 unsure 交 arbiter | gate.js:970-988, 2158-2215 |
-| GA4 | 文件:行号锚点对得上 | 锚点过了形状检查但查盘 missing/invalid；锚点形状不常规或没写 → unsure | reject；形状分支进 unsure 交 arbiter | gate.js:989-1004, 2217-2249 |
-| GA5 | 不许碰 /tmp 与越权路径 | realpath 落在拒绝根内（默认 /tmp），或查盘返回 denied | reject | gate.js:2163-2173, 2195-2204, 2233-2236 |
-| GA6 | 撤回档不比默认宽松 | 停服却写非 none；或 reversibility 比候选默认松、impact 栏没填 | downgrade（→ silent） | gate.js:1006-1048 |
-| GA7 | undo.howto 是真命令 | 撤回话术太短/是空话/没字母数字，或没命中该原语的撤回模板 | downgrade（→ ask） | gate.js:1050-1064, 1652-1667 |
-| GA8 | 自指方案要有外部依据 | 提到 dsh-ego 却缺 P8 外部资料，或缺本仓「文件:行号」 | downgrade（→ ask） | gate.js:1066-1078 |
-| GA9 | 外部地址只许 http(s) 外网 | 方案里出现非 http(s) 协议，或指向本机/内网 | reject | gate.js:1081-1084, 305-336 |
-| GA10 | idea 里的数字要有出处 | 遮掉日期时刻后，idea 里每个数字逐个在 evidence[].value 里找字面出处；缺的汇成一条 | unsure（不降级，交 arbiter） | gate.js:1086-1099, 423-437 |
-| GA11 | 峰价禁网 | 峰价时段，且这一格的原语或对象要上网 | downgrade（→ ask，不进重写） | gate.js:1101-1107 |
-| GA12 | 幅度上限 | steps>5、files>3 或 estLines>40 | downgrade（→ ask） | gate.js:1109-1119 |
-| GA13 | 同素材不许连着两拍 | 本拍候选素材与上一拍素材字面全等 | downgrade（→ ask，不进重写） | gate.js:1121-1126 |
-| GA14 | outbound 目标在白名单 | 目标一个都没写，或目标不在白名单里 | reject | gate.js:1128-1154 |
-| GA15 | 两段式结构齐 + 读盘可核 | step1 三栏不齐 / abort 却写 step2 / 单段读不合规 / continue 缺 step2 / step1.read 声称的路径本拍没读过 | downgrade（→ silent） | gate.js:1156-1221, 1223-1261 |
-| GA16 | 第一步是只读 | 读格原语不是 inspect/external-research，或 steps[0] 是动作原语 | downgrade（→ silent） | gate.js:1263-1277 |
-| GA17 | 第一步对象对上素材 | 素材里的字面路径锚点、第一步落点都写成一条事实 | unsure（不降级，交 arbiter） | gate.js:1279-1300 |
-| GA18 | 来源可核（solution） | 方案没写 bl-id，或写的 bl-id 不在本拍已定方案池里 | downgrade（→ ask） | gate.js:535-562 |
-| GA19 | 执行面收敛（solution） | steps 里有 edit-file/edit-config 以外的动作原语，或方案文本命中重启/停服/删数据/改表 | downgrade（→ ask） | gate.js:564-592 |
-| GA20 | 单步（solution） | plan.steps 里的动作步多于 1 步 | downgrade（→ ask） | gate.js:602-610 |
-| GA21 | 方案三问（gain / surface / fallback） | 三问缺、某项是空话（去标点后不足 8 字 / 只有「提升」「优化」这类词）、gain 没数字也没点到方案自己的对象·文件·证据，或三问与正文自相矛盾 | downgrade（→ silent） | gate.js:681-810, 1302-1319 |
-| GA22 | 收方案的文件逐个核 | 动作格是 close-plan 或 steps 含 P10 时：plan.files 为空/含空项，或任一文件不在 plans/ 下、文件名没票号、票没完成、正文还有下一步；没注入 isClosablePlan 或核查抛错 | reject | gate.js:1334-1351, 2293-2317；判据 plan-status.js:367-404 |
+| GA1 | pick 是候选且开关开着 | pick 不在本拍 candidates 里，或那格原语/对象在配置里显式为 false | downgrade（→ silent） | `gate.js` 搜「── GA1：」 |
+| GA2 | 对象类别与 steps 配对 | object.kind 与 pick 那一格的对象不一致，或 steps 里的原语×对象不在配对矩阵里 | downgrade（→ silent） | `gate.js` 搜「── GA2：」 |
+| GA3 | 对象真的存在 | files/config 对象查盘后 missing 或 invalid；service / memory / ticket / session / external* 类没有查询源 | downgrade（→ silent）；非本地类进 unsure 交 arbiter | `gate.js` 搜「── GA3/GA4/GA5：」＋ `checkPlan` 的 GA3 段 |
+| GA4 | 文件:行号锚点对得上 | 锚点过了形状检查但查盘 missing/invalid；锚点形状不常规或没写 → unsure | reject；形状分支进 unsure 交 arbiter | `gate.js` 搜「── GA3/GA4/GA5：」＋ `checkPlan` 的 GA4 段 |
+| GA5 | 不许碰 /tmp 与越权路径 | realpath 落在拒绝根内（默认 /tmp），或查盘返回 denied | reject | `checkPlan` 的 `underDenyRoot` / `softFailGa3` 与 GA4 锚点段 |
+| GA6 | 撤回档不比默认宽松 | 停服却写非 none；或 reversibility 比候选默认松、impact 栏没填 | downgrade（→ silent） | `gate.js` 搜「── GA6：」 |
+| GA7 | undo.howto 是真命令 | 撤回话术太短/是空话/没字母数字，或没命中该原语的撤回模板 | downgrade（→ ask） | `gate.js` 搜「── GA7：」＋ `checkUndoHowto` |
+| GA8 | 自指方案要有外部依据 | 提到 dsh-ego 却缺 P8 外部资料，或缺本仓「文件:行号」 | downgrade（→ ask） | `gate.js` 搜「── GA8：」 |
+| GA9 | 外部地址只许 http(s) 外网 | 方案里出现非 http(s) 协议，或指向本机/内网 | reject | `gate.js` 搜「── GA9：」＋ `scanUrls` |
+| GA10 | idea 里的数字要有出处 | 遮掉日期时刻后，idea 里每个数字逐个在 evidence[].value 里找字面出处；缺的汇成一条 | unsure（不降级，交 arbiter） | `gate.js` 搜「── GA10：」＋ `ideaNumbersIn` |
+| GA11 | 峰价禁网 | 峰价时段，且这一格的原语或对象要上网 | downgrade（→ ask，不进重写） | `gate.js` 搜「── GA11：」 |
+| GA12 | 幅度上限 | steps>5、files>3 或 estLines>40 | downgrade（→ ask） | `gate.js` 搜「── GA12：」 |
+| GA13 | 同素材不许连着两拍 | 本拍候选素材与上一拍素材字面全等 | downgrade（→ ask，不进重写） | `gate.js` 搜「── GA13 轻校验」 |
+| GA14 | outbound 目标在白名单 | 目标一个都没写，或目标不在白名单里 | reject | `gate.js` 搜「── GA14：」＋ `outboundTargetsOf` |
+| GA15 | 两段式结构齐 + 读盘可核 | step1 三栏不齐 / abort 却写 step2 / 单段读不合规 / continue 缺 step2 / step1.read 声称的路径本拍没读过 | downgrade（→ silent） | `gate.js` 搜「── GA15：」＋「GA15 的读盘那一半」 |
+| GA16 | 第一步是只读 | 读格原语不是 inspect/external-research，或 steps[0] 是动作原语 | downgrade（→ silent） | `gate.js` 搜「── GA16：」 |
+| GA17 | 第一步对象对上素材 | 素材里的字面路径锚点、第一步落点都写成一条事实 | unsure（不降级，交 arbiter） | `gate.js` 搜「── GA17：」 |
+| GA18 | 来源可核（solution） | 方案没写 bl-id，或写的 bl-id 不在本拍已定方案池里 | downgrade（→ ask） | `gate.js` 的 `checkSolutionSource`（挂 `STAGE2_MOTIVATION_RULES`） |
+| GA19 | 执行面收敛（solution） | steps 里有 edit-file/edit-config 以外的动作原语，或方案文本命中重启/停服/删数据/改表 | downgrade（→ ask） | `gate.js` 的 `checkSolutionSurface` |
+| GA20 | 单步（solution） | plan.steps 里的动作步多于 1 步 | downgrade（→ ask） | `gate.js` 的 `checkSolutionSingleStep` |
+| GA21 | 方案三问（gain / surface / fallback） | 三问缺、某项是空话（去标点后不足 8 字 / 只有「提升」「优化」这类词）、gain 没数字也没点到方案自己的对象·文件·证据，或三问与正文自相矛盾 | downgrade（→ silent） | `gate.js` 的 `checkJustify` ＋「── GA21：」 |
+| GA22 | 收方案的文件逐个核 | 动作格是 close-plan 或 steps 含 P10 时：plan.files 为空/含空项，或任一文件不在 plans/ 下、文件名没票号、票没完成、正文还有下一步；没注入 isClosablePlan 或核查抛错 | reject | `gate.js` 搜「── GA22：」＋ `checkPlan` 的 GA22 段；判据 `plan-status.js` 的 `describe` |
 
 ## GA1：pick 必须是本拍候选，且那一格开着
 
@@ -60,7 +60,7 @@ pick=${plan.pick} 不是这一拍的候选，候选只有 ${known}
 
 **处置与重写**：`softFail('GA1')` → downgrade，code=`GA1`，`originalAction='silent'`。进重写循环，用满次数落 `silent`。
 
-**已知局限**：`pick` 为空串时直接 `ok:true, allowDo:true` 放行（890-893），空方案一条都不核；`plan` 不是对象时另有一条 reject 的 GA1「方案是空的，没法核」（881-888），它不带 code、不进重写。
+**已知局限**：`pick` 为空串时直接 `ok:true, allowDo:true` 放行（搜 `if (!plan || typeof plan !== 'object')`），空方案一条都不核；`plan` 不是对象时另有一条 reject 的 GA1「方案是空的，没法核」（搜 `方案是空的，没法核`），它不带 code、不进重写。
 
 ## GA2：对象类别与 steps 配对
 
@@ -80,13 +80,13 @@ plan.steps 里的「${step}」不在配对矩阵里（${parsed.primitive} 不碰
 
 **处置与重写**：downgrade，code=`GA2`，原判 `silent`。进重写，用满落 `silent`。
 
-**已知局限**：`object.kind` 空串时第一条不判，模型不写 kind 就绕过去了；没有 `context.pairs` 时只记 unsupported（956-957）。
+**已知局限**：`object.kind` 空串时第一条不判，模型不写 kind 就绕过去了；没有 `context.pairs` 时只记 unsupported（搜 `没给配对矩阵`）。
 
 ## GA3：对象真的存在
 
 **防什么**：方案写「改 lib/xxx.js」「改某个配置键」，那个东西其实不存在，模型在编路径。
 
-**判据**：只在 `objectKind` 是 `files` 或 `config`、`object.value` 非空时产出待核查项（971-976），由 `checkPlan` 用注入的 `deps.checkExists` 去查。返回 `status==='missing'` → 命中「对象不存在」；`'invalid'` → 命中「对象写得不成立」；`'denied'` 归 GA5；其它状态记 unsupported；调用抛错也记 unsupported（2189）。
+**判据**：只在 `objectKind` 是 `files` 或 `config`、`object.value` 非空时产出待核查项（搜 `checks.push({ ga: 'GA3'`），由 `checkPlan` 用注入的 `deps.checkExists` 去查。返回 `status==='missing'` → 命中「对象不存在」；`'invalid'` → 命中「对象写得不成立」；`'denied'` 归 GA5；其它状态记 unsupported；调用抛错也记 unsupported（搜 `核查「${check.value}」时抛错`）。
 
 **why 模板原文**：
 
@@ -96,15 +96,15 @@ plan.steps 里的「${step}」不在配对矩阵里（${parsed.primitive} 不碰
 核查「${check.value}」时抛错：${String(error?.message ?? error)}，按未核处理
 ```
 
-**处置与重写**：downgrade，code=`GA3`，原判 `silent`（`softFailGa3`，2158-2162）。进重写，用满落 `silent`。
+**处置与重写**：downgrade，code=`GA3`，原判 `silent`（`softFailGa3`）。进重写，用满落 `silent`。
 
-**已知局限**：`service` 对象永远 unsupported——「host_status 不给 systemd unit 列表，这一批没有查询源，一律按未核处理」（978-981）；memory/ticket/session/external-* 也一律 unsupported（981-987）。所以 GA3 线上只覆盖 files/config 两类。
+**已知局限**：`service` 对象永远 unsupported——「host_status 不给 systemd unit 列表，这一批没有查询源，一律按未核处理」（搜 `这一批没有查询源`）；memory/ticket/session/external-* 也一律 unsupported（同样走 `unsure.push`，搜 `要运行时上下文`）。所以 GA3 线上只覆盖 files/config 两类。
 
 ## GA4：文件:行号锚点对得上
 
 **防什么**：方案引一个不存在的文件，或者行号写飞了（文件只有 50 行却写 `:900`）。
 
-**判据**：`anchor` 必须匹配 `FILE_LINE_PATTERN`（gate.js:60-63）。冒号前面得是个像样的文件名：带已知后缀（`js|mjs|cjs|yml|yaml|md` + `json|ts|tsx|sh|toml|ini|conf|txt|lock`）、或落在固定名里（`.gitignore`/`.npmignore`/`.dockerignore`/`.gitattributes`/`.editorconfig`/`.env`/`Dockerfile`/`Makefile`）；名字后还能跟一段 `.bak-20261117` 这种备份戳，最后接 `:行号`（可带 `-结束行`）。`http://10.0.0.5:8080`、裸时间 `12:30`、`2026-11-18T00:34:21Z`、`GA8:1` 都不算。不匹配不拒，只记 unsupported。匹配后交 `deps.checkFileLine` 查盘，返回 `missing` 或 `invalid` 即命中；返回 `denied` 归 GA5。
+**判据**：`anchor` 必须匹配 `FILE_LINE_PATTERN`。冒号前面得是个像样的文件名：带已知后缀（`js|mjs|cjs|yml|yaml|md` + `json|ts|tsx|sh|toml|ini|conf|txt|lock`）、或落在固定名里（`.gitignore`/`.npmignore`/`.dockerignore`/`.gitattributes`/`.editorconfig`/`.env`/`Dockerfile`/`Makefile`）；名字后还能跟一段 `.bak-20261117` 这种备份戳，最后接 `:行号`（可带 `-结束行`）。`http://10.0.0.5:8080`、裸时间 `12:30`、`2026-11-18T00:34:21Z`、`GA8:1` 都不算。不匹配不拒，只记 unsupported。匹配后交 `deps.checkFileLine` 查盘，返回 `missing` 或 `invalid` 即命中；返回 `denied` 归 GA5。
 
 **why 模板原文**：
 
@@ -114,15 +114,15 @@ plan.steps 里的「${step}」不在配对矩阵里（${parsed.primitive} 不碰
 anchor「${anchor}」不是「文件:行号」形状（unit 名 / 记忆 id / URL@时间），行号这一条不核
 ```
 
-**处置与重写**：reject（2239、2244）。GA4 不在 `REWRITE_GATE_ACTIONS` 里，不进重写，这一拍直接不动。
+**处置与重写**：reject（`checkPlan` 的 GA4 锚点段）。GA4 不在 `REWRITE_GATE_ACTIONS` 里，不进重写，这一拍直接不动。
 
-**已知局限**：`anchor` 为空时必 unsupported（998-1003），不写锚点就免检；后缀表之外的锚点（如 `state.db:1`、`x.zip:3`）仍不会被核。
+**已知局限**：`anchor` 为空时必 unsupported（搜 `anchor「${anchor}」不是「文件:行号」形状`），不写锚点就免检；后缀表之外的锚点（如 `state.db:1`、`x.zip:3`）仍不会被核。
 
 ## GA5：不许碰 /tmp 与越权路径
 
 **防什么**：ego 去动系统临时目录或白名单之外的路径——那地方的东西不归它管，删了也没人认账。
 
-**判据**：`deps.checkExists` 返回 `ok` 时取 `res.path`（realpath），落在 `denyRoots` 里即命中；默认 `denyRoots = ['/tmp']`（2163）。`underDenyRoot` 按路径段比较：`/tmp` 与 `/tmp/x` 都算，`/tmpx` 不算；`tmpAllowlist` 里的路径例外（2164-2173）。`checkExists`/`checkFileLine` 返回 `denied` 也归 GA5。
+**判据**：`deps.checkExists` 返回 `ok` 时取 `res.path`（realpath），落在 `denyRoots` 里即命中；默认 `denyRoots = ['/tmp']`。`underDenyRoot` 按路径段比较：`/tmp` 与 `/tmp/x` 都算，`/tmpx` 不算；`tmpAllowlist` 里的路径例外。`checkExists`/`checkFileLine` 返回 `denied` 也归 GA5。
 
 **why 模板原文**：
 
@@ -132,15 +132,15 @@ anchor「${anchor}」不是「文件:行号」形状（unit 名 / 记忆 id / UR
 锚点「${check.anchor}」过不了路径检查：${res?.reason || '不在允许根内'}
 ```
 
-**处置与重写**：reject（2195-2204、2233-2236），不进重写。
+**处置与重写**：reject（`checkPlan` 的 `underDenyRoot` 两处），不进重写。
 
-**已知局限**：`lib/index.js` 调 `checkPlan` 时没传 `tmpAllowlist`/`denyRoots`（index.js:805-814），线上白名单恒空、拒绝根恒 `/tmp`；GA5 只覆盖 files/config 的 `object.value` 和文件:行号的 anchor。
+**已知局限**：`engines/proposer.js` 调 `checkPlan` 时没传 `tmpAllowlist`/`denyRoots`，线上白名单恒空、拒绝根恒 `/tmp`；GA5 只覆盖 files/config 的 `object.value` 和文件:行号的 anchor。
 
 ## GA6：撤回档不比默认宽松
 
 **防什么**：把撤不回来的动作写成「可自动回滚」，事后没人兜得住；以及影响面一栏空着就动手。
 
-**判据**：①实例级：`mainPrimitive==='service'` 且 `serviceStopEvidence` 命中 `systemctl ... stop|disable|mask|kill`（或同一句里有 service/unit/服务 + stop/disable），而 `reversibility !== 'none'` 即命中（1012-1021）。②默认档：`REVERSIBILITY_RANK={auto:0,manual:1,none:2}`，方案没写 reversibility 即命中；写了但 `gotRank < expectedRank` 也命中（1029-1035）。③impact：`IMPACT_SLOTS[defaults.impact][0]`（`external-repo` + `irreversible` 特判成 `remotes`）对应的 `intent.impact[wanted]` 必须是非空数组。
+**判据**：①实例级：`mainPrimitive==='service'` 且 `serviceStopEvidence` 命中 `systemctl ... stop|disable|mask|kill`（或同一句里有 service/unit/服务 + stop/disable），而 `reversibility !== 'none'` 即命中（搜 `serviceStopEvidence`）。②默认档：`REVERSIBILITY_RANK={auto:0,manual:1,none:2}`，方案没写 reversibility 即命中；写了但 `gotRank < expectedRank` 也命中（搜 `gotRank < expectedRank`）。③impact：`IMPACT_SLOTS[defaults.impact][0]`（`external-repo` + `irreversible` 特判成 `remotes`）对应的 `intent.impact[wanted]` 必须是非空数组。
 
 **why 模板原文**：
 
@@ -153,13 +153,13 @@ intent.impact.${wanted} 是空的：候选 ${candidate.id} 的默认影响面是
 
 **处置与重写**：downgrade，code=`GA6`，原判 `silent`。进重写，用满落 `silent`。
 
-**已知局限**：拿不到 `candidate.defaults` 时整条 unsupported（1046-1047），默认档比较跳过；impact 只看 `slots[0]` 一栏，多栏影响只核第一栏。
+**已知局限**：拿不到 `candidate.defaults` 时整条 unsupported（搜 `没拿到本拍候选的默认档`），默认档比较跳过；impact 只看 `slots[0]` 一栏，多栏影响只核第一栏。
 
 ## GA7：undo.howto 是真命令
 
 **防什么**：撤回栏写成「整理一下」「看情况」这种态度，不是一条能照着跑的命令。
 
-**判据**：非只读方案才查（两段式看 `mainPrimitive` 是否 inspect/external-research；单段候选 `action===null` 恒按只读跳过，1054）。`checkUndoHowto`（1652-1667）：空串、字符数 < `UNDO_MIN_CHARS=10`、命中 `UNDO_EMPTY_TALK` 里 20 个空话词之一（整理一下/检查一下/看情况/酌情/待定/自己判断…）、或整串没有 `[A-Za-z0-9]`，都算不合格。合格但 `UNDO_TEMPLATES[mainPrimitive]` 正则不匹配也命中（1059-1060）。
+**判据**：非只读方案才查（两段式看 `mainPrimitive` 是否 inspect/external-research；单段候选 `action===null` 恒按只读跳过）。`checkUndoHowto`：空串、字符数 < `UNDO_MIN_CHARS=10`、命中 `UNDO_EMPTY_TALK` 里 20 个空话词之一（整理一下/检查一下/看情况/酌情/待定/自己判断…）、或整串没有 `[A-Za-z0-9]`，都算不合格。合格但 `UNDO_TEMPLATES[mainPrimitive]` 正则不匹配也命中。
 
 **why 模板原文**：
 
@@ -176,7 +176,7 @@ undo.howto 没命中 ${mainPrimitive} 的撤回模板（例：${undoTemplateHint
 
 **防什么**：ego 改自己时凭印象下刀——既没有外部资料，也没指到本仓具体几行。
 
-**判据**：`plan.idea`、`plan.why`、`plan.object.value`、`plan.files` 任一含字面 `dsh-ego` 即算自指（`SELF_REF_PATTERN`，gate.js:49）。然后两条：①evidence 里要有一条 `claim` 或 `value` 带 `https?://`，且有一条 `at` 非空（1068-1070）；②`object.anchor` 要匹配 `FILE_LINE_PATTERN`（1075）——只认这一处，`plan.files` 里的「文件:行号」不再兜底。缺任一条即命中。
+**判据**：`plan.idea`、`plan.why`、`plan.object.value`、`plan.files` 任一含字面 `dsh-ego` 即算自指（`SELF_REF_PATTERN`）。然后两条：①evidence 里要有一条 `claim` 或 `value` 带 `https?://`，且有一条 `at` 非空；②`object.anchor` 要匹配 `FILE_LINE_PATTERN`（代码里 `hasRepoLine` 那一步）——只认这一处，`plan.files` 里的「文件:行号」不再兜底。缺任一条即命中。
 
 **why 模板原文**：
 
@@ -193,7 +193,7 @@ undo.howto 没命中 ${mainPrimitive} 的撤回模板（例：${undoTemplateHint
 
 **防什么**：方案里塞 `file://`、`ftp://` 或者 `192.0.2.x`、`127.0.0.1`，让 ego 去读本机/内网。
 
-**判据**：扫 `idea`、`why`、`object.value`、`object.anchor`、`plan.files`、`evidence[].claim/value/at`（`urlFields`，305-319）里的所有 `协议://` 串（`URL_PATTERN`，201 行，到空白或中文标点为止）。协议不是 http/https 即命中；host 去掉 userinfo 与端口后命中 `127.0.0.1`、`192.0.2.`、`10.`、`.internal` 也命中（322-335）。
+**判据**：扫 `idea`、`why`、`object.value`、`object.anchor`、`plan.files`、`evidence[].claim/value/at`（`urlFields`）里的所有 `协议://` 串（`URL_PATTERN`，到空白或中文标点为止）。协议不是 http/https 即命中；host 去掉 userinfo 与端口后命中 `127.0.0.1`、`192.0.2.`、`10.`、`.internal` 也命中（搜 `指向本机或内网`）。
 
 **why 模板原文**：
 
@@ -202,7 +202,7 @@ undo.howto 没命中 ${mainPrimitive} 的撤回模板（例：${undoTemplateHint
 地址指向本机或内网（${host}），ego 只许读外网：${url}
 ```
 
-**处置与重写**：reject（1083），不进重写。这一条没有任何降级余地。
+**处置与重写**：reject（`scanUrls` 命中），不进重写。这一条没有任何降级余地。
 
 **已知局限**：只认带 `://` 的写法，`//host/path` 与裸 `localhost` 不拦；内网段只列了 127/192.0.2/10，`172.16.x`、`169.254.x` 漏；`10.` 前面没锚定，`10.` 开头的公网域名也会误伤。
 
@@ -236,7 +236,7 @@ idea 里这些数字在 evidence 里没有出处：${missing.join('、')} ——
 
 **处置与重写**：downgrade，**不带 code** → 不进重写循环，直接进终审落 `ask`（`REWRITE_GATE_ACTIONS` 里没有 GA11）。
 
-**已知局限**：不看 `evidence.source`，方案正文写「我去搜一下」但格子上是 inspect 就不拦；peak 由 `index.js` 的 `isPeak(new Date(nowMs), cfg.holidays)` 传入（index.js:812）。
+**已知局限**：不看 `evidence.source`，方案正文写「我去搜一下」但格子上是 inspect 就不拦；peak 由 `engines/proposer.js` 的 `isPeak(new Date(nowMs), cfg.holidays)` 传入。
 
 ## GA12：幅度上限
 
@@ -260,7 +260,7 @@ estLines 估了 ${estLines} 行，超过单文件 40 行，先问一句
 
 **防什么**：同一格素材被连着选中两拍，ego 反复在同一个点上打转。
 
-**判据**：`context.previousMaterial` 非空，且 `candidate.material.trim()` 与它字面全等即命中（1122-1124）。`previousMaterial` 来自 `state.lastMaterial`（index.js:813）。
+**判据**：`context.previousMaterial` 非空，且 `candidate.material.trim()` 与它字面全等即命中（搜 `previousMaterial`）。`previousMaterial` 来自 `engines/proposer.js` 注入的 `state.lastMaterial`。
 
 **why 模板原文**：
 
@@ -276,7 +276,7 @@ estLines 估了 ${estLines} 行，超过单文件 40 行，先问一句
 
 **防什么**：ego 自己决定往哪个会话发消息，发错人。
 
-**判据**：只在 `mainPrimitive === 'outbound'` 时判（1134）。目标集合取 `object.value`、`intent.impact` 里的 `target/targets/sessions/session`、`intent.target`、`intent.targetSession`（`outboundTargetsOf`，401-420）。集合为空 → 命中「没写目标」；有目标但任一不在 `normalizeOutboundTargets(context.outboundTargets)` 里 → 命中「不在白名单」。
+**判据**：只在 `mainPrimitive === 'outbound'` 时判。目标集合取 `object.value`、`intent.impact` 里的 `target/targets/sessions/session`、`intent.target`、`intent.targetSession`（`outboundTargetsOf`）。集合为空 → 命中「没写目标」；有目标但任一不在 `normalizeOutboundTargets(context.outboundTargets)` 里 → 命中「不在白名单」。
 
 **why 模板原文**：
 
@@ -287,13 +287,13 @@ outbound 目标不在白名单里：${outside.join('、')}（现在配的是 ${s
 
 **处置与重写**：reject，不进重写，这一拍不动。
 
-**已知局限**：白名单空表 = 一律不许发，而 schema 默认就是 `[]`（index.js:229），空时 `shown` 写「空表（一律不许发）」；`outbound` 原语默认关着，多数情况下 GA1 会先拦，GA14 走不到。
+**已知局限**：白名单空表 = 一律不许发，而 schema 默认就是 `[]`（`index.js` 的 `outboundTargets` schema 默认值），空时 `shown` 写「空表（一律不许发）」；`outbound` 原语默认关着，多数情况下 GA1 会先拦，GA14 走不到。
 
 ## GA15：两段式结构齐
 
 **防什么**：模型退回老的单格写法——不写「先读什么、读到哪里停、读完动什么」，直接给一个改动。
 
-**判据**：候选必须是两段式（有 `read`/`action` 两栏），否则记 unsupported。①step1 的 `read`/`abortIf` 非空、`verdict ∈ {continue, abort}`，缺一即命中（1180-1181）。②`verdict==='abort'` 时不许有 `step2.change`（1182-1186）。③单段读（`action===null`）：动机必须是 `hygiene`/`status`，全拍只许一格（`singleReadCount`），不许写 step2，`idea` 非空，`plan.steps` ≥1，`undo.howto` 要过 `checkUndoHowto`（1187-1207）。④continue：必须有 `step2` 且 `step2.change` 非空，且 `plan.steps` 里要能解析出 A 那个原语（1208-1220）。⑤读盘可核：`checkPlan` 的 `context.readPaths` 是本拍子 agent 实际 read 过的路径集合（proposer 从 stage2 的 `toolStats.readPaths` 逐轮累计），与 `step1.read` 里认出来的路径（`~/…` / `/…` / 带扩展名的相对路径，去行号、展开 `~`、按后缀归一）比对：一处命中即放行，一处都不中才判不通过（downgrade）。
+**判据**：候选必须是两段式（有 `read`/`action` 两栏），否则记 unsupported。①step1 的 `read`/`abortIf` 非空、`verdict ∈ {continue, abort}`，缺一即命中（搜 `两步式结构不齐`）。②`verdict==='abort'` 时不许有 `step2.change`（搜 `abort 却写了 step2.change`）。③单段读（`action===null`）：动机必须是 `hygiene`/`status`，全拍只许一格（`singleReadCount`），不许写 step2，`idea` 非空，`plan.steps` ≥1，`undo.howto` 要过 `checkUndoHowto`（搜 `单段读候选不许写 step2`）。④continue：必须有 `step2` 且 `step2.change` 非空，且 `plan.steps` 里要能解析出 A 那个原语（搜 `continue 但没写 step2`）。⑤读盘可核：`checkPlan` 的 `context.readPaths` 是本拍子 agent 实际 read 过的路径集合（proposer 从 stage2 的 `toolStats.readPaths` 逐轮累计），与 `step1.read` 里认出来的路径（`~/…` / `/…` / 带扩展名的相对路径，去行号、展开 `~`、按后缀归一）比对：一处命中即放行，一处都不中才判不通过（downgrade）。
 
 **why 模板原文**：
 
@@ -307,13 +307,13 @@ step1.read 说是读了「${claimed.join('、')}」，但这一拍子 agent 的 
 
 **处置与重写**：downgrade，code=`GA15`，原判 `silent`。进重写，用满落 `silent`。
 
-**已知局限**：没有 read/action 两栏的旧平铺候选不再兼容，会落进「单段读」分支按缺 step2 打回；线上 `buildGrid` 恒出两段式，走不到；abort 且三栏齐的方案 `allowDo=true`，会跳过终审直接收工（rewrite.js:137-139）。读盘那一条只认 `read` 工具：`bash cat` / `grep` 读到的内容不算读过。`context.readEvidence` 三档（配置 `proposer.readEvidence`）：`off` 没传 `readPaths` 就不判；`missing`（代码默认，线上引擎与 replay 显式传；插件模板 `cordis.patch.yml` 已显式写 `strict`）没传 `readPaths` 判「证据不足」；`strict` 连 `step1.read` 认不出可核路径（只写 `memory_recall`）也判证据不足——strict 会把 2026-11-22 那种全靠记忆的提议 9 条全打回，当时因工具面不全而没开；现在子 agent 的 read/glob/grep 工具面已可用，插件模板已默认写 `strict`（2026-12-09，与线上 profile 口径一致；删掉那一行即回 `missing`）。
+**已知局限**：没有 read/action 两栏的旧平铺候选不再兼容，会落进「单段读」分支按缺 step2 打回；线上 `buildGrid` 恒出两段式，走不到；abort 且三栏齐的方案 `allowDo=true`，会跳过终审直接收工（`rewrite.js` 的 `fromGateBefore` 顺序）。读盘那一条只认 `read` 工具：`bash cat` / `grep` 读到的内容不算读过。`context.readEvidence` 三档（配置 `proposer.readEvidence`）：`off` 没传 `readPaths` 就不判；`missing`（代码默认，线上引擎与 replay 显式传；插件模板 `cordis.patch.yml` 已显式写 `strict`）没传 `readPaths` 判「证据不足」；`strict` 连 `step1.read` 认不出可核路径（只写 `memory_recall`）也判证据不足——strict 会把 2026-11-22 那种全靠记忆的提议 9 条全打回，当时因工具面不全而没开；现在子 agent 的 read/glob/grep 工具面已可用，插件模板已默认写 `strict`（2026-12-09，与线上 profile 口径一致；删掉那一行即回 `missing`）。
 
 ## GA16：第一步是只读
 
 **防什么**：plan.steps 第一步就动刀，先改再读，等于没核。
 
-**判据**：`cells.read.primitive` 必须是 `inspect` 或 `external-research`（`READONLY_PRIMITIVES`，210），否则命中；再把 `plan.steps[0]` 用 `parseStep` 拆开，若 primitive 在 `ACTION_PRIMITIVES`（edit-file/edit-config/service/memory-write/delete/outbound，217）里也命中。
+**判据**：`cells.read.primitive` 必须是 `inspect` 或 `external-research`（`READONLY_PRIMITIVES`），否则命中；再把 `plan.steps[0]` 用 `parseStep` 拆开，若 primitive 在 `ACTION_PRIMITIVES`（edit-file/edit-config/service/memory-write/delete/outbound）里也命中。
 
 **why 模板原文**：
 
@@ -330,7 +330,7 @@ plan.steps 的第一步是动作原语（${firstStep.primitive}）：读的那�
 
 **防什么**：素材说的是 `lib/gate.js` 那十七关，方案第一步却跑去读别的文件——对象和素材对不上。
 
-**判据**：`materialFilePaths` 按字面抽素材里带扩展名的路径，不猜占位符、不按尾部对齐、不判是不是同一处。有锚点就在 `why` 里列出锚点，没有就写「没有可认的文件锚点」；`subject` 带上素材、`step1.read`、`object.value`、`anchor`、`plan.files` 原文。每条都只产生一个 `unsure`（1285-1300）。
+**判据**：`materialFilePaths` 按字面抽素材里带扩展名的路径，不猜占位符、不按尾部对齐、不判是不是同一处。有锚点就在 `why` 里列出锚点，没有就写「没有可认的文件锚点」；`subject` 带上素材、`step1.read`、`object.value`、`anchor`、`plan.files` 原文。每条都只产生一个 `unsure`（搜 `materialFilePaths`）。
 
 **why 模板原文**：
 
@@ -346,7 +346,7 @@ plan.steps 的第一步是动作原语（${firstStep.primitive}）：读的那�
 ## GA18~GA20：solution 动机的专属关
 
 **为什么单独一张表**：这三关只对 `motivation=solution`（取已定方案并落地）的候选生效。
-它们不写成 `checkStage2Plan` 里三段 if，而是注册在 `STAGE2_MOTIVATION_RULES`（gate.js:617-621）：
+它们不写成 `checkStage2Plan` 里三段 if，而是注册在 `STAGE2_MOTIVATION_RULES`：
 每条带 `ga` / `code` / `motivations` / `action` / `check`，主流程只按动机跑表、命中就按表里的
 `action` 降级。加一档动机的新关只加一条表项 + 在 `REWRITE_GATE_ACTIONS` 记落点，不动主流程。
 
@@ -380,14 +380,14 @@ GA16 要求第一步是只读原语，合法方案最少是「读一步 + 动一
 
 **防什么**：stage2 方案只写「要做什么」，不写「提高了什么、新增什么能力面、失败怎么回退」。这一条是正向闸：答不出、写空话、或跟正文对不上，就按 downgrade 处理，code=`GA21`。
 
-**判据**（`checkJustify`，gate.js:751；常量 `JUSTIFY_MIN_CHARS=8` / `JUSTIFY_EMPTY_TALK` 在 683-690）：
+**判据**（`checkJustify`；常量 `JUSTIFY_MIN_CHARS=8` / `JUSTIFY_EMPTY_TALK`）：
 
 - 判定范围：`pick` 非空且 `step1.verdict=continue`。abort 的方案本来就没有动作，不判。
 - 缺三问：`justify` 不是对象 / 三项全空 → 看开关（下一条）。
 - 空话：任一项去掉标点后不足 8 字；或整句只是 `JUSTIFY_EMPTY_TALK` 里的词（提升 / 优化 / 更好 / 改进 / 略 / 同上 / 无 / 暂无 / n/a）；或 `gain` 里既没有数字，也没点到 `object.value` / `plan.files` / `evidence.value` 里的任何一项。
 - 自相矛盾（三种）：`surface` 命中 `不新增|无新增|没有新增` 但 `plan.steps` 含 P4/P5/P6/P7（service / memory-write / delete / outbound）；`fallback` 命中 `无法回退|不可回退|回不去` 但 `intent.reversibility` 是 auto 或 manual；`fallback` 命中 `无需回退|不用回退|不必回退` 但 `intent.reversibility` 是 none。
 
-**处置与重写**：`softFail('GA21', why)` → downgrade，code=`GA21`，`originalAction='silent'`。进重写循环（`rewriteGaFix` 在 proposer.js:339 给具体修法），用满次数落 `silent`，不打扰用户。
+**处置与重写**：`softFail('GA21', why)` → downgrade，code=`GA21`，`originalAction='silent'`。进重写循环（`rewriteGaFix` 在 `lib/proposer.js` 给具体修法），用满次数落 `silent`，不打扰用户。
 
 **开关**：`context.justifyRequired` 只管「justify 缺失」这一条——线上引擎传 `true`，缺就判；replay 与老调用方不传（`false`）只推一条 note「GA21：旧方案没有 justify，未判」，旧记录不会因此变 worse。写了 justify 的方案无论开关都照判（replay 才看得见这条规则的效果）。
 
@@ -397,9 +397,9 @@ GA16 要求第一步是只读原语，合法方案最少是「读一步 + 动一
 
 **防什么**：close-plan 删的是 plans/ 下的方案原件，删了不可逆——文件不在方案目录、票还没做完、正文还有下一步、或者这拍拿不到读盘能力，都不许删。
 
-**判据**：只在动作格是 `close-plan`、或 `plan.steps` 里解析出 P10 时生效（gate.js:1334-1336）。`checkStage2Plan` 只产出待核查项（1337-1351）：`plan.files` 为空即 reject「收方案要写 plan.files」；某一条是空串也 reject；非空项逐个 push 进 `checks`（`{ga:'GA22', file}`），不抽样。读盘那半由 `checkPlan` 补跑（2293-2317）：对每个 `check.file` 调注入的 `deps.isClosablePlan`；返回 `status==='ok'` 放行，没注入、调用抛错、`missing`/`invalid`/`denied` 等非 ok 一律 reject，不进重写。`isClosablePlan` 在 index.js:189 注入成 `planCloser.describe(file)`。
+**判据**：只在动作格是 `close-plan`、或 `plan.steps` 里解析出 P10 时生效（搜 `close-plan` 的 GA22 段）。`checkStage2Plan` 只产出待核查项（搜 `收方案要写 plan.files`）：`plan.files` 为空即 reject「收方案要写 plan.files」；某一条是空串也 reject；非空项逐个 push 进 `checks`（`{ga:'GA22', file}`），不抽样。读盘那半由 `checkPlan` 补跑（搜 `isClosablePlan`）：对每个 `check.file` 调注入的 `deps.isClosablePlan`；返回 `status==='ok'` 放行，没注入、调用抛错、`missing`/`invalid`/`denied` 等非 ok 一律 reject，不进重写。`isClosablePlan` 在 `index.js` 注入成 `planCloser.describe(file)`。
 
-**核什么**（plan-status.js:367-404 的 `describe`）：相对路径先按 `plans/`、再按工作区根定位（339-349）；文件不存在 → `missing`；文件名是 `README.md` → `invalid`；realpath 不在 `plans/` 下 → `denied`；读不了 → `invalid`；其余交给 `judgePlan`（264-302）：文件名里必须有 `bl-…-xxxx` / `t-…-xxxx` 票号（正文里提到的只算 `mentioned`，不作依据），t-id 在 tickets.db 必须 `state='done'`、bl-id 在 backlog.db 必须 `status='已完成'`，正文命中 `下一步|待办：|未做|等主人|待定|待开关|TODO|[ ]|未完成|还剩` 任一就不收。「备份副本 md5 与原件一致」在真正删的 `closePlan` 里核（425-435），不在 `describe`/GA22 这一层。
+**核什么**（`plan-status.js` 的 `describe`）：相对路径先按 `plans/`、再按工作区根定位（`candidatesOf` / `locate`）；文件不存在 → `missing`；文件名是 `README.md` → `invalid`；realpath 不在 `plans/` 下 → `denied`；读不了 → `invalid`；其余交给 `judgePlan`：文件名里必须有 `bl-…-xxxx` / `t-…-xxxx` 票号（正文里提到的只算 `mentioned`，不作依据），t-id 在 tickets.db 必须 `state='done'`、bl-id 在 backlog.db 必须 `status='已完成'`，正文命中 `下一步|待办：|未做|等主人|待定|待开关|TODO|[ ]|未完成|还剩` 任一就不收。「备份副本 md5 与原件一致」在真正删的 `closePlan` 里核，不在 `describe`/GA22 这一层。
 
 **why 模板原文**：
 
@@ -411,13 +411,13 @@ plan.files 里有一条是空的
 「${check.file}」还不能收：${res?.reason || status || '未核'}
 ```
 
-**处置与重写**：reject（gate.js:1338-1341、1345、2301、2309、2315），`REWRITE_GATE_ACTIONS` 里没有 GA22，不进重写，这一拍直接不动。
+**处置与重写**：reject（`checkStage2Plan` 的 files 分支＋`checkPlan` 的核不了/不能收分支），`REWRITE_GATE_ACTIONS` 里没有 GA22，不进重写，这一拍直接不动。
 
 **已知局限**：只认 `plan.files`，不看 `object.value`；写进来的值一律当路径，不做模糊匹配；`missing` 与 `invalid` 到 gate 层都只落一句 reject，原因文本由 `plan-status.js` 给；`describe` 不核备份 md5，md5 一致留到真删那一刻；票号只认文件名，正文提到的票号不参与判定。
 
 ## 重写与耗尽
 
-`REWRITE_GATE_ACTIONS`（gate.js:450-466）的完整映射：
+`REWRITE_GATE_ACTIONS` 的完整映射：
 
 | GA | 用满次数后落点 | 原本处置 |
 | --- | --- | --- |
@@ -441,23 +441,23 @@ plan.files 里有一条是空的
 
 不在表里的：GA4/GA5/GA9/GA14/GA22 保持 reject，不进循环；GA11/GA13 判不了、没有 code，不进循环，仍是普通降级进终审落 `ask`。GA12 的三个分支各带自己的 code（`files`/`steps`/`estLines`），`REWRITE_CODES` 是这 15 个 GA 名加这三个分支。
 
-次数：`DEFAULT_MAX_REWRITE = 3`（proposer.js:141），范围 1–5，`clampMaxRewrite` 把非数字打回默认、非整数截断、小于 1 夹到 1（proposer.js:150-165）。每轮打一行 `stage2_rewrite:${n}｜by:${ga}｜left:${剩余}｜why:${原因}`；用满时打 `rewrite_exhausted:共${rewrites}次｜原因:${ga}｜落回:${originalAction}｜${why}`（rewrite.js:175），然后按 `exhaustedDecision` 出 `silent`（`text=''`、`ticket=null`）或 `ask`。
+次数：`DEFAULT_MAX_REWRITE = 3`（`lib/proposer.js`），范围 1–5，`clampMaxRewrite` 把非数字打回默认、非整数截断、小于 1 夹到 1（`clampMaxRewrite`）。每轮打一行 `stage2_rewrite:${n}｜by:${ga}｜left:${剩余}｜why:${原因}`；用满时打 `rewrite_exhausted:共${rewrites}次｜原因:${ga}｜落回:${originalAction}｜${why}`，然后按 `exhaustedDecision` 出 `silent`（`text=''`、`ticket=null`）或 `ask`。
 
-一个特殊的顺序：`step1.verdict=abort` 本身是合法收工，但只要有可重写的 gate 降级项，先重写、不 abort（rewrite.js:133-139）。
+一个特殊的顺序：`step1.verdict=abort` 本身是合法收工，但只要有可重写的 gate 降级项，先重写、不 abort（`rewrite.js` 的 `fromGateBefore` 顺序）。
 
 ## 日志怎么对
 
-每条判定一行，格式固定（`gateHitLine`，gate.js:484-488）：
+每条判定一行，格式固定（`gateHitLine`）：
 
 ```text
 ga_hit:GA6｜downgrade｜why:方案没写 reversibility：这一格（C03）的默认档是 manual，不写就等于按最宽松的算
 ```
 
 - `ga`：规则编号；取不到时写 `GA?`。
-- `kind`：`reject` / `downgrade` / `unsupported` 三值之一，跟 verdict 的三个数组同名（`GA_HIT_KINDS`，472）。
-- `why`：一句话原因，`clipLogText` 截到 `GA_HIT_WHY_MAX=240` 字符（475），空的话写「（没写原因）」。
+- `kind`：`reject` / `downgrade` / `unsupported` 三值之一，跟 verdict 的三个数组同名（`GA_HIT_KINDS`）。
+- `why`：一句话原因，`clipLogText` 截到 `GA_HIT_WHY_MAX=240` 字符，空的话写「（没写原因）」。
 
-明细行顺序固定：先 reject、再 downgrade、最后 unsupported（`gateHitLines`，496-503）。汇总行由 index.js 打，排在明细前面（index.js:816-819）：
+明细行顺序固定：先 reject、再 downgrade、最后 unsupported（`gateHitLines`）。汇总行由 `engines/proposer.js` 打，排在明细前面（搜 `ga_hits:`）：
 
 ```text
 ga_hits:GA6,GA7,GA10｜拒 0 条｜降级 3 条｜未核 1 条
@@ -508,11 +508,11 @@ GA5 的 `tmpAllowlist` 也不是灰度：index.js 从来没把它传给 gate，�
 
 ### 一次怎么跑
 
-1. gate 把灰色条目 push 进 `verdict.unsure`，每条 `{ga, why, subject}`，`subject` 写清针对方案哪一段（gate.js:982-986、1091-1095、1293-1299）。
-2. veto 过了、`unsure` 非空才叫 arbiter（rewrite.js:233-236），位置钉在 veto 之后、judge 之前。最多送 `maxCases` 条，按 GA 编号从小到大截，截掉的记数。
-3. 提示词（`buildArbiterPrompt`，arbiter.js:94-150）只给候选 id、idea、why、object、anchor、step1.read、step2.change、要动的文件、素材，加逐条 `[GA] why` 和「涉及的方案片段」。不给提议器的过程，不给任何下发入口。
+1. gate 把灰色条目 push 进 `verdict.unsure`，每条 `{ga, why, subject}`，`subject` 写清针对方案哪一段（GA3 / GA10 / GA17 的 `unsure.push` 分支）。
+2. veto 过了、`unsure` 非空才叫 arbiter（`rewrite.js` 的 `arbiter.run` 调用），位置钉在 veto 之后、judge 之前。最多送 `maxCases` 条，按 GA 编号从小到大截，截掉的记数。
+3. 提示词（`buildArbiterPrompt`）只给候选 id、idea、why、object、anchor、step1.read、step2.change、要动的文件、素材，加逐条 `[GA] why` 和「涉及的方案片段」。不给提议器的过程，不给任何下发入口。
 4. 回复只认 `{"verdicts":[{"ga","decision","why"}]}`，decision 三选一：pass / reject / downgrade。
-5. 合并（`mergeArbiterVerdicts`，arbiter.js:236-303）：pass → 按 unsupported 放行；reject → 进 reject，整拍不做；downgrade → 进 downgrade，在 `REWRITE_CODES` 里的带 `code` 打回重写，不在的进终审。同名 GA 按出现顺序配对；模型编出来的 GA、多出来的条目直接忽略——arbiter 不许碰 gate 判死的关。
+5. 合并（`mergeArbiterVerdicts`）：pass → 按 unsupported 放行；reject → 进 reject，整拍不做；downgrade → 进 downgrade，在 `REWRITE_CODES` 里的带 `code` 打回重写，不在的进终审。同名 GA 按出现顺序配对；模型编出来的 GA、多出来的条目直接忽略——arbiter 不许碰 gate 判死的关。
 
 ### 失败降级
 
@@ -534,7 +534,7 @@ GA5 的 `tmpAllowlist` 也不是灰度：index.js 从来没把它传给 gate，�
 
 ### 日志怎么对
 
-arbiter 一次跑出四类行（拼行函数在 arbiter.js:305-326）：
+arbiter 一次跑出四类行（拼行函数 `arbiterCaseLine` / `arbiterJudgeLine` / `arbiterFailLine` 在 `arbiter.js`）：
 
 ```text
 arbiter_case:3 条｜送 2 条｜ms:1234｜pass:1｜reject:1｜downgrade:0

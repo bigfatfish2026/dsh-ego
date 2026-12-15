@@ -42,9 +42,9 @@ npm test                             # = node --test test/*.test.mjs
 
 ## 票台两个开关
 
-- `ticketZombieHours`：未终态票从 `statusSince` 起超过这么多小时就不算忙，单列 `zombie`。默认 `2`，`0` = 关闭僵尸豁免（退回「任一张未终态票都轮空」）。schema 在 `lib/config.js:282`（config schema），`lib/index.js:355` 乘 60 传给 `lib/ticket-gate.js:248` 的探针。
-- `skipWhenTicketsBusy`：票台有未终态票就轮空这一拍。默认 `true`，`false` = 关闭票台闸（有票也照跑；布尔键没有 0 档）。schema 在 `lib/config.js:275`（config schema）。
-- qqbot profile 已显式钉住两键（`~/.dsh/profiles/qqbot/cordis.patch.yml:1606` / `:1608`），不靠 schema 默认；改默认值先改 profile 再改代码，别让两处漂开。（行号 2026-12-03 核）
+- `ticketZombieHours`：未终态票从 `statusSince` 起超过这么多小时就不算忙，单列 `zombie`。默认 `2`，`0` = 关闭僵尸豁免（退回「任一张未终态票都轮空」）。schema 在 config 的 `ticketZombieHours` 键（`lib/config.js`），`lib/index.js` 里乘 60 那处（搜 `zombieMinutes:`）传给 `lib/ticket-gate.js` 的 `createTicketProbe()`。
+- `skipWhenTicketsBusy`：票台有未终态票就轮空这一拍。默认 `true`，`false` = 关闭票台闸（有票也照跑；布尔键没有 0 档）。schema 在 config 的 `skipWhenTicketsBusy` 键（`lib/config.js`）。
+- qqbot profile 已显式钉住两键（`~/.dsh/profiles/qqbot/cordis.patch.yml`，按 `grep -n 'ticketZombieHours\|skipWhenTicketsBusy'` 现查，不记行号），不靠 schema 默认；改默认值先改 profile 再改代码，别让两处漂开。（2026-12-16 核）
 - 验：`grep -n 'ticketZombieHours\|skipWhenTicketsBusy' ~/.dsh/profiles/qqbot/cordis.patch.yml` 各 1 命中；`grep '票台探针' ~/fatfish/logs/dsh-ego.log | tail -3` 每行带 `zombie=`。
 
 ## 闸类改动怎么验
