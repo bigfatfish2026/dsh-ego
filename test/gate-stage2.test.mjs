@@ -570,6 +570,20 @@ test('GA8：anchor 只有 12:30 或 http://127.0.0.1:61208 时仍判没给本仓
   }
 });
 
+test('GA8：只认 object.anchor，plan.files 里带 :行号 不再兜底', () => {
+  const out = checkStage2Plan(plan({
+    idea: 'dsh-ego 的 lib/gate.js 要补一条规则',
+    object: { kind: 'files', value: 'lib/gate.js', anchor: 'lib/gate.js' },
+    evidence: [{ claim: '上游 https://example.com/x 说要补', source: 'web_fetch', value: '36', at: '2026-11-10T05:28:00Z' }],
+    plan: { steps: ['P1×files', 'P2×files'], files: ['lib/gate.js:36'], estLines: 1 },
+  }), { candidates: [candidate()] });
+  assert.ok(
+    gAs(out.downgrade).includes('GA8'),
+    `anchor 没有行号时，plan.files 的行号不该再当兜底：${JSON.stringify(gAs(out.downgrade))}`,
+  );
+  assert.match(out.downgrade.find((one) => one.ga === 'GA8').why, /文件:行号/);
+});
+
 /* ── GA9：外网 URL 只许 http(s) ────────────────────────────────────── */
 
 test('GA9：外网 http(s) 过；内网、本机、file 协议都拒', () => {

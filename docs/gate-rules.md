@@ -28,7 +28,7 @@ gate 里有两段：`checkStage2Plan` 是纯函数（不读盘、不看时钟，
 | GA5 | 不许碰 /tmp 与越权路径 | realpath 落在拒绝根内（默认 /tmp），或查盘返回 denied | reject | gate.js:2163-2173, 2195-2204, 2233-2236 |
 | GA6 | 撤回档不比默认宽松 | 停服却写非 none；或 reversibility 比候选默认松、impact 栏没填 | downgrade（→ silent） | gate.js:1006-1048 |
 | GA7 | undo.howto 是真命令 | 撤回话术太短/是空话/没字母数字，或没命中该原语的撤回模板 | downgrade（→ ask） | gate.js:1050-1064, 1652-1667 |
-| GA8 | 自指方案要有外部依据 | 提到 dsh-ego 却缺 P8 外部资料，或缺本仓「文件:行号」 | downgrade（→ ask） | gate.js:1066-1079 |
+| GA8 | 自指方案要有外部依据 | 提到 dsh-ego 却缺 P8 外部资料，或缺本仓「文件:行号」 | downgrade（→ ask） | gate.js:1066-1078 |
 | GA9 | 外部地址只许 http(s) 外网 | 方案里出现非 http(s) 协议，或指向本机/内网 | reject | gate.js:1081-1084, 305-336 |
 | GA10 | idea 里的数字要有出处 | 遮掉日期时刻后，idea 里每个数字逐个在 evidence[].value 里找字面出处；缺的汇成一条 | unsure（不降级，交 arbiter） | gate.js:1086-1099, 423-437 |
 | GA11 | 峰价禁网 | 峰价时段，且这一格的原语或对象要上网 | downgrade（→ ask，不进重写） | gate.js:1101-1107 |
@@ -176,7 +176,7 @@ undo.howto 没命中 ${mainPrimitive} 的撤回模板（例：${undoTemplateHint
 
 **防什么**：ego 改自己时凭印象下刀——既没有外部资料，也没指到本仓具体几行。
 
-**判据**：`plan.idea`、`plan.why`、`plan.object.value`、`plan.files` 任一含字面 `dsh-ego` 即算自指（`SELF_REF_PATTERN`，gate.js:49）。然后两条：①evidence 里要有一条 `claim` 或 `value` 带 `https?://`，且有一条 `at` 非空（1068-1070）；②`anchor` 或某个 `plan.files` 要匹配 `FILE_LINE_PATTERN`（1074-1075）。缺任一条即命中。
+**判据**：`plan.idea`、`plan.why`、`plan.object.value`、`plan.files` 任一含字面 `dsh-ego` 即算自指（`SELF_REF_PATTERN`，gate.js:49）。然后两条：①evidence 里要有一条 `claim` 或 `value` 带 `https?://`，且有一条 `at` 非空（1068-1070）；②`object.anchor` 要匹配 `FILE_LINE_PATTERN`（1075）——只认这一处，`plan.files` 里的「文件:行号」不再兜底。缺任一条即命中。
 
 **why 模板原文**：
 
