@@ -277,6 +277,55 @@ test('round 接线：回填写回台账并补工单池', async () => {
   assert.ok(logs.some((line) => line === 'night_backfill:proactive-9｜票号 t-backfilled｜how=time'));
 });
 
+test('round 接线：夜间自开票（goal 里没 bl- 号）记来源为空，不碰工单池', async () => {
+  const state = defaultState();
+  state.nightTickets = [
+    { callId: 'proactive-11', goal: '提议中的一句话', brief: '提议中的一句话', ticketId: '', at: T0 },
+  ];
+  const logs = [];
+  const upserts = [];
+  const round = createRoundEngine({
+    cfg: {
+      quietStart: 23.66,
+      quietEnd: 8,
+      nightMode: true,
+      pendingTtlMinutes: 30,
+      targetSession: '',
+      nightDigest: false,
+      tickIntervalMinutes: 60,
+      delayMaxMinutes: 8,
+      diceProbability: 1,
+    },
+    state,
+    save: () => {},
+    log: (line) => logs.push(line),
+    gate: {},
+    ctx: {},
+    proposer: {},
+    adjudicator: {},
+    scopeOf: () => 'c2c',
+    fmt: (value) => String(value),
+    readTickets: async () => [{ id: 't-night-own', createdAt: new Date(T0 + 2 * minute).toISOString() }],
+    openNightStore: async () => ({
+      list: () => [],
+      upsert: (input) => {
+        upserts.push(input);
+        return { id: input.id, action: 'updated' };
+      },
+      db: { close: () => {} },
+    }),
+  });
+
+  const result = await round.backfillNightTickets(T0);
+  assert.deepEqual(result, { filled: 1, missed: 0 });
+  assert.equal(state.nightTickets[0].ticketId, 't-night-own');
+  assert.ok(
+    logs.some((line) => line === 'night_backfill:proactive-11｜票号 t-night-own｜夜间自开票无来源工单｜提议中的一句话'),
+  );
+  assert.ok(!logs.some((line) => line.includes('缺 backlogId 或 ticketId')));
+  assert.deepEqual(upserts, []);
+});
+
 test('round 接线：0 命中留空并记一行 miss，不硬猜', async () => {
   const state = defaultState();
   state.nightTickets = [
