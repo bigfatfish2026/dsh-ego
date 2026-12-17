@@ -14,6 +14,11 @@ npm test                             # = node --test test/*.test.mjs
 
 测试数报实际输出，别拿 README 里的旧数字充数。
 
+推之前先比 ref，别扫目录猜方向：`git rev-parse HEAD` 与 `git rev-parse origin/main`
+（没有简写 ref 就用 `git rev-parse refs/remotes/origin/main`）比 sha，相同就没东西可推，不推；
+不同先跑 `git log --oneline origin/main..HEAD` 看有没有待推提交，再决定推什么。
+ref 是指向提交对象的指针，比 sha 就是比 ref。
+
 ## 死代码检测
 
 改完顺带跑一遍静态扫描（不在 `npm test` 里，也不卡提交）。现状：49 个 `.js` 源文件（`lib/` 48 + `scripts/` 1）、60 个 `test/*.test.mjs`。
