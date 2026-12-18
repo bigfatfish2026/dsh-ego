@@ -33,6 +33,11 @@
   argparse 文案提到它，`README.md:5` 引的是已生成的 `docs/img/ego-arch.png`（1593×1047，
   即脚本 `--scale 0.88` 的产物），`package.json` 的 `files` 也只收 `docs/img/*`，脚本本就不进 npm 包。
   架构图以现有 png 为准，不再留重画入口。
+- 删掉一次性画图脚本 `docs/figures/draw_ego_tick_trace.py`（275 行）：全仓只有它自己的 docstring
+  提到它（`grep -rn draw_ego_tick_trace` 只剩 :16 / :17 两条跑法示例，argparse 文案只提产物
+  `ego-tick-trace.png`），`README.md:41` 引的是已生成的 `docs/img/ego-tick-trace.png`
+  （1560×1608，即脚本 `--scale 0.6` 的产物），`package.json` 的 `files` 只收 `docs/img/*`，
+  脚本本就不进 npm 包。图 B 以现有 png 为准，不再留重画入口。
 
 ## [1.2.0] - 2026-12-08
 
