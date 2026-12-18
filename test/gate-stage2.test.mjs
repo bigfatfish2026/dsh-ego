@@ -173,6 +173,14 @@ test('GA2：object.kind 与 pick 那一格对不上就拒；steps 不在矩阵�
   assert.equal(objectForm.downgrade.some((one) => one.ga === 'GA2'), false, '不许把对象写法当矩阵悄悄放行');
 });
 
+test('GA2：步骤说明用半角冒号也能切出原语×对象', () => {
+  const halfWidth = checkStage2Plan(plan({
+    plan: { steps: ['P1×files', 'P2×files: 改 lib/gate.js 里重复分支'], files: ['lib/gate.js'], estLines: 0 },
+  }), { candidates: [candidate()], pairs: PAIR_SET });
+  assert.equal(halfWidth.ok, true, halfWidth.downgrade.map((one) => one.why).join('；'));
+  assert.equal(gAs(halfWidth.downgrade).includes('GA2'), false);
+});
+
 /* ── GA3 / GA4 / GA5：注入 deps 读盘 ───────────────────────────────── */
 
 test('GA3：stub 说文件在就过，说不在就变成可重写降级；未注入 deps 只标未核', async () => {
