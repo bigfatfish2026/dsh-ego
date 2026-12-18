@@ -110,3 +110,28 @@ test('开机自报的退路写清楚了：发不出去就等主会话活跃补�
   assert.match(index, /createPendingFlusher/, '主会话一活跃要能触发即时补发');
   assert.match(index, /flusher\.schedule\(\)/, '学习监听里要真调它');
 });
+
+/*
+ * nightMaxAsk 的默认值在仓库里有两份 schema（入口 lib/index.js 是宿主实际加载的那份，
+ * lib/config.js 的 Config 是重构时留下的同款）加一份 DEFAULTS（loader 不走 schema 时的兜底）。
+ * 历史上 be7d724 只把 config.js 的两处 0 改成 2，入口那份漏了，默认值漂成 0 = 不限。
+ * 这三处必须同值，改一处就红。
+ */
+test('nightMaxAsk 默认值三处对齐：入口 schema / config schema / DEFAULTS 都是 2', () => {
+  const entrySource = fs.readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8');
+  const configSource = fs.readFileSync(new URL('../lib/config.js', import.meta.url), 'utf8');
+  const schemaDefault = (source, where) => {
+    const found = source.match(/nightMaxAsk: z\.number\(\)\.step\(1\)\.min\(0\)\.default\((\d+)\)/);
+    assert.ok(found, `${where} 找不到 nightMaxAsk 的 schema 默认值`);
+    return found[1];
+  };
+  const entryDefault = schemaDefault(entrySource, '入口 schema');
+  const configDefault = schemaDefault(configSource, 'config.js schema');
+  // DEFAULTS 那行是纯数字（schema 行冒号后是 z.，不会误匹配）
+  const fallback = configSource.match(/^  nightMaxAsk: (\d+),$/m);
+  assert.ok(fallback, 'config.js 的 DEFAULTS 找不到 nightMaxAsk');
+
+  assert.equal(entryDefault, configDefault, '入口 schema 默认值要与 config.js schema 对齐');
+  assert.equal(entryDefault, fallback[1], '入口 schema 默认值要与 DEFAULTS 对齐');
+  assert.equal(entryDefault, '2', 'nightMaxAsk 默认仍是每夜 2 条（0 = 不限，但不是默认）');
+});
