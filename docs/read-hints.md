@@ -12,7 +12,7 @@ stage1 的候选只有读格的 `primitive` + `objectKind`，没有实例；素�
 | --- | --- |
 | `files` | `$DSH_EGO_ROOT/logs/*.log` 里按 mtime 最近的 5 个真实路径 |
 | `config` | `~/.dsh/profiles/<name>/cordis.patch.yml`、`$DSH_EGO_ROOT/plugins/<name>/cordis.patch.yml`、`~/.dsh/settings.yaml`，存在才列 |
-| `service` | 不给路径：`用 host_status 看 CPU/内存/磁盘/温度这几栏，unit 列表拿不到` |
+| `service` | 不给路径：`用 host_status 看 CPU/负载/内存/swap/两块盘/CPU 与 NVMe 温度/风扇这几栏，unit 列表拿不到` |
 | `memory` / `ticket` / `session` | 给读法：`memory_recall` / `dispatch_list` / `chat_recall` |
 | `external-doc` / `external-repo` | `种子关键词走 web_search` / `git -C 仓库目录 看 status 和同步状态` |
 

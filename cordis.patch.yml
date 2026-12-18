@@ -227,7 +227,7 @@
           #   files:
           #     - ~/fatfish/logs/app.log
           #   service:
-          #     - 用 host_status 看 CPU/内存/磁盘/温度这几栏，unit 列表拿不到
+          #     - 用 host_status 看 CPU/负载/内存/swap/两块盘/CPU 与 NVMe 温度/风扇这几栏，unit 列表拿不到
         judge:
           enabled: true
           # 留空 = 用宿主自己的默认路由（同 proposer）
