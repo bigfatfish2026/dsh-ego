@@ -112,12 +112,12 @@ test('开机自报的退路写清楚了：发不出去就等主会话活跃补�
 });
 
 /*
- * nightMaxAsk 的默认值在仓库里有两份 schema（入口 lib/index.js 是宿主实际加载的那份，
- * lib/config.js 的 Config 是重构时留下的同款）加一份 DEFAULTS（loader 不走 schema 时的兜底）。
+ * nightMaxAsk 的默认值在仓库里现在只有一份 schema（lib/config.js 的 Config，唯一来源）
+ * 加一份 DEFAULTS（loader 不走 schema 时的兜底）；入口 lib/index.js 只转导出 Config。
  * 历史上 be7d724 只把 config.js 的两处 0 改成 2，入口那份漏了，默认值漂成 0 = 不限。
- * 这三处必须同值，改一处就红。
+ * 两处必须同值，改一处就红；入口不许再出现本地 schema。
  */
-test('nightMaxAsk 默认值三处对齐：入口 schema / config schema / DEFAULTS 都是 2', () => {
+test('nightMaxAsk 默认值对齐：config schema / DEFAULTS 都是 2，入口只转导出', () => {
   const entrySource = fs.readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8');
   const configSource = fs.readFileSync(new URL('../lib/config.js', import.meta.url), 'utf8');
   const schemaDefault = (source, where) => {
@@ -125,13 +125,16 @@ test('nightMaxAsk 默认值三处对齐：入口 schema / config schema / DEFAUL
     assert.ok(found, `${where} 找不到 nightMaxAsk 的 schema 默认值`);
     return found[1];
   };
-  const entryDefault = schemaDefault(entrySource, '入口 schema');
   const configDefault = schemaDefault(configSource, 'config.js schema');
   // DEFAULTS 那行是纯数字（schema 行冒号后是 z.，不会误匹配）
   const fallback = configSource.match(/^  nightMaxAsk: (\d+),$/m);
   assert.ok(fallback, 'config.js 的 DEFAULTS 找不到 nightMaxAsk');
 
-  assert.equal(entryDefault, configDefault, '入口 schema 默认值要与 config.js schema 对齐');
-  assert.equal(entryDefault, fallback[1], '入口 schema 默认值要与 DEFAULTS 对齐');
-  assert.equal(entryDefault, '2', 'nightMaxAsk 默认仍是每夜 2 条（0 = 不限，但不是默认）');
+  assert.equal(configDefault, fallback[1], 'config.js schema 默认值要与 DEFAULTS 对齐');
+  assert.equal(configDefault, '2', 'nightMaxAsk 默认仍是每夜 2 条（0 = 不限，但不是默认）');
+  assert.ok(
+    entrySource.includes("export { Config } from './config.js'"),
+    '入口要转导出 config.js 的 Config',
+  );
+  assert.equal(entrySource.includes('z.object('), false, '入口不许再留本地 schema（z.object）');
 });
