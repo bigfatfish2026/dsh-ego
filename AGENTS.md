@@ -18,6 +18,7 @@ npm test                             # = node --test test/*.test.mjs
 （没有简写 ref 就用 `git rev-parse refs/remotes/origin/main`）比 sha，相同就没东西可推，不推；
 不同先跑 `git log --oneline origin/main..HEAD` 看有没有待推提交，再决定推什么。
 ref 是指向提交对象的指针，比 sha 就是比 ref。
+`.git/refs` 下的 loose 文件会覆盖 `.git/packed-refs` 里的同名旧值，别直接读 `packed-refs`，比对用 `git rev-parse`。
 
 ## 死代码检测
 
